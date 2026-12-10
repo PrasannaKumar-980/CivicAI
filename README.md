@@ -62,6 +62,15 @@ Run the local ORM CRUD and relationship tests, which use an in-memory SQLite dat
 python -m unittest discover -s tests
 ```
 
+## Authentication
+
+The backend uses Argon2 password hashes and signed JWT access tokens. The ignored local `backend/.env` has a generated secret; for another environment, generate a unique key with `python -c "import secrets; print(secrets.token_urlsafe(48))"` and set `JWT_SECRET_KEY`, `JWT_ALGORITHM`, and `ACCESS_TOKEN_EXPIRE_MINUTES` from `.env.example`.
+
+- `POST /api/v1/auth/register` creates citizen accounts only.
+- `POST /api/v1/auth/login` returns a bearer token.
+- `GET /api/v1/users/me` returns the database-backed current user's profile and requires a valid bearer token.
+- `require_roles(...)` provides role checks for protected routes; the role is checked against the database user, not trusted from token claims.
+
 ## Current status
 
-Day 1 established the local toolchain and project baseline. Day 2 added the FastAPI application, configurable settings, CORS, health-check endpoints, and API documentation. Day 3 adds SQLAlchemy models, database sessions, and a database health endpoint. Authentication, AI features, and frontend feature pages are upcoming modules.
+Day 1 established the local toolchain and project baseline. Day 2 added the FastAPI application, configurable settings, CORS, health-check endpoints, and API documentation. Day 3 added SQLAlchemy models, database sessions, and a database health endpoint. Day 4 adds registration, login, Argon2 password hashing, JWT authentication, and role-based dependencies. AI features and frontend feature pages are upcoming modules.
