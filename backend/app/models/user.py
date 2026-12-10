@@ -23,5 +23,13 @@ class User(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     complaints: Mapped[list[Complaint]] = relationship(
-        "Complaint", back_populates="user"
+        "Complaint", back_populates="user", foreign_keys="Complaint.user_id"
+    )
+    assigned_complaints: Mapped[list[Complaint]] = relationship(
+        "Complaint",
+        back_populates="assigned_officer",
+        foreign_keys="Complaint.assigned_officer_id",
+    )
+    complaint_history: Mapped[list[ComplaintHistory]] = relationship(
+        "ComplaintHistory", back_populates="changed_by"
     )

@@ -71,6 +71,26 @@ The backend uses Argon2 password hashes and signed JWT access tokens. The ignore
 - `GET /api/v1/users/me` returns the database-backed current user's profile and requires a valid bearer token.
 - `require_roles(...)` provides role checks for protected routes; the role is checked against the database user, not trusted from token claims.
 
+## Grievance management
+
+All complaint endpoints require a bearer token. Citizens can access only their
+own complaints; officers and administrators can review complaints and update
+their status. New complaints receive a tracking number and an initial status
+history record. Department classification is a local keyword-based
+recommendation; it does not set the approved `department_id`. Only an officer
+or administrator can update status.
+
+- `POST /api/v1/complaints/` submits a complaint.
+- `GET /api/v1/complaints/` lists the signed-in citizen's complaints (or all for officers and administrators).
+- `GET /api/v1/complaints/{id}` and `/track/{tracking_number}` retrieve a complaint.
+- `GET /api/v1/complaints/{id}/history` returns its status audit trail.
+- `PATCH /api/v1/complaints/{id}/status` records an officer/admin status change.
+
+The classifier currently runs locally; complaint content is not sent to an
+external AI provider. For an existing PostgreSQL database, apply
+`backend/migrations/day5_grievances.sql` once before deployment. For a new
+database, `python create_tables.py` creates the current schema.
+
 ## Current status
 
-Day 1 established the local toolchain and project baseline. Day 2 added the FastAPI application, configurable settings, CORS, health-check endpoints, and API documentation. Day 3 added SQLAlchemy models, database sessions, and a database health endpoint. Day 4 adds registration, login, Argon2 password hashing, JWT authentication, and role-based dependencies. AI features and frontend feature pages are upcoming modules.
+Day 1 established the local toolchain and project baseline. Day 2 added the FastAPI application, configurable settings, CORS, health-check endpoints, and API documentation. Day 3 added SQLAlchemy models, database sessions, and a database health endpoint. Day 4 adds registration, login, Argon2 password hashing, JWT authentication, and role-based dependencies. Day 5 adds protected grievance submission, tracking, classification recommendations, and status history. AI features and frontend feature pages are upcoming modules.

@@ -20,5 +20,10 @@ class Department(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     complaints: Mapped[list[Complaint]] = relationship(
-        "Complaint", back_populates="department"
+        "Complaint", back_populates="department", foreign_keys="Complaint.department_id"
+    )
+    recommended_complaints: Mapped[list[Complaint]] = relationship(
+        "Complaint",
+        back_populates="recommended_department",
+        foreign_keys="Complaint.recommended_department_id",
     )
