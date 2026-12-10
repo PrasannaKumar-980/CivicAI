@@ -91,6 +91,27 @@ external AI provider. For an existing PostgreSQL database, apply
 `backend/migrations/day5_grievances.sql` once before deployment. For a new
 database, `python create_tables.py` creates the current schema.
 
+## Government schemes
+
+Scheme discovery is public and returns active records only. Scheme creation,
+updates, and deactivation require a database-backed `admin` account. Scheme
+records are not seeded with sample or generated claims: admins must enter
+details taken from an official government source and provide its HTTPS URL.
+
+- `POST /api/v1/schemes/` creates a scheme (admin).
+- `GET /api/v1/schemes/` lists active schemes; optional `category`, `offset`, and `limit` filters are supported.
+- `GET /api/v1/schemes/search?q=...&category=...` searches scheme names and categories.
+- `GET /api/v1/schemes/{id}` returns an active scheme.
+- `PUT /api/v1/schemes/{id}` updates or reactivates a record (admin).
+- `DELETE /api/v1/schemes/{id}` deactivates a record (admin).
+
+Public responses include `verification_status`: `verified` when the official
+source was checked within 180 days, `outdated` when the last verification is
+older than 180 days, and `unverified` when no verification date is recorded.
+Apply `backend/migrations/day6_schemes.sql` once to an existing PostgreSQL
+database before deployment. `python create_tables.py` includes the scheme
+table for new databases.
+
 ## Current status
 
-Day 1 established the local toolchain and project baseline. Day 2 added the FastAPI application, configurable settings, CORS, health-check endpoints, and API documentation. Day 3 added SQLAlchemy models, database sessions, and a database health endpoint. Day 4 adds registration, login, Argon2 password hashing, JWT authentication, and role-based dependencies. Day 5 adds protected grievance submission, tracking, classification recommendations, and status history. AI features and frontend feature pages are upcoming modules.
+Day 1 established the local toolchain and project baseline. Day 2 added the FastAPI application, configurable settings, CORS, health-check endpoints, and API documentation. Day 3 added SQLAlchemy models, database sessions, and a database health endpoint. Day 4 adds registration, login, Argon2 password hashing, JWT authentication, and role-based dependencies. Day 5 adds protected grievance submission, tracking, classification recommendations, and status history. Day 6 adds government scheme records, public discovery/search, admin management, and verification status.

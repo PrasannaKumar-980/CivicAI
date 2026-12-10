@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
-from app.routers import auth, complaints, database, health, users
+from app.routers import auth, complaints, database, health, schemes, users
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -44,6 +44,11 @@ app.include_router(
     complaints.router,
     prefix=f"{settings.API_PREFIX}/complaints",
     tags=["Complaints"],
+)
+app.include_router(
+    schemes.router,
+    prefix=f"{settings.API_PREFIX}/schemes",
+    tags=["Government Schemes"],
 )
 
 
