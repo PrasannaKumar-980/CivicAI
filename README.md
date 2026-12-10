@@ -15,8 +15,18 @@ cd backend
 python -m venv venv
 .\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-copy .env.example .env
+uvicorn app.main:app --reload
 ```
+
+The local `backend/.env` contains development settings. Use `.env.example` as a reference when configuring another environment. Keep real secrets in `.env`, which is ignored by Git.
+
+API endpoints:
+
+- `GET /` - Application status.
+- `GET /api/v1/health/` - Health check.
+- `GET /api/v1/health/details` - Application and version details.
+- `/docs` - Interactive Swagger documentation.
+- `/redoc` - ReDoc API documentation.
 
 ## Frontend setup
 
@@ -26,6 +36,8 @@ npm install
 npm run dev
 ```
 
-## Day 1 status
+The development frontend origin is configured as `http://localhost:5173` for backend CORS.
 
-Day 1 establishes the local toolchain and project baseline. Backend services, PostgreSQL, authentication, AI integration, and frontend feature pages are implemented in later development phases.
+## Current status
+
+Day 1 established the local toolchain and project baseline. Day 2 adds the FastAPI application, configurable settings, CORS, health-check endpoints, and API documentation. Database integration, authentication, AI features, and frontend feature pages are upcoming modules.
