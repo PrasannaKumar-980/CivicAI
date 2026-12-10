@@ -56,7 +56,7 @@ python test_database.py
 
 The database health endpoint is `GET /api/v1/database/check`. When `DATABASE_URL` is not configured, it returns HTTP 503 with a configuration message; the rest of the API remains available.
 
-Run the local ORM CRUD and relationship tests, which use an in-memory SQLite database and do not require PostgreSQL:
+Run the local unit and HTTP integration tests, which use an in-memory SQLite database and do not require PostgreSQL:
 
 ```powershell
 pip install -r requirements-dev.txt
@@ -117,6 +117,23 @@ Apply `backend/migrations/day6_schemes.sql` once to an existing PostgreSQL
 database before deployment. `python create_tables.py` includes the scheme
 table for new databases.
 
+## Gemini service
+
+Set `GEMINI_API_KEY` only in the ignored `backend/.env` or the deployment
+secret manager. `GEMINI_MODEL` defaults to `gemini-4-neon`; configure
+`GEMINI_TIMEOUT_SECONDS` from 1 to 120 seconds as needed. The key is loaded as a
+secret and is never returned by API responses or application logs.
+
+- `GET /api/v1/ai/status` reports configuration and model name without making a network request.
+- `POST /api/v1/ai/test` is admin-only and sends one fixed, non-sensitive sample prompt to Gemini.
+
+The sample request uses `store=false`, bounded output, and a configured
+timeout. The API does not accept citizen prompts and does not send grievance
+text, personal information, or documents to Gemini. The service layer accepts
+explicit internal prompts for later features; those features must add consent
+and data-minimization controls before using citizen content. Tests mock Gemini
+responses and do not make real API calls.
+
 ## Current status
 
-Day 1 established the local toolchain and project baseline. Day 2 added the FastAPI application, configurable settings, CORS, health-check endpoints, and API documentation. Day 3 added SQLAlchemy models, database sessions, and a database health endpoint. Day 4 adds registration, login, Argon2 password hashing, JWT authentication, and role-based dependencies. Day 5 adds protected grievance submission, tracking, classification recommendations, and status history. Day 6 adds government scheme records, public discovery/search, admin management, and verification status.
+Day 1 established the local toolchain and project baseline. Day 2 added the FastAPI application, configurable settings, CORS, health-check endpoints, and API documentation. Day 3 added SQLAlchemy models, database sessions, and a database health endpoint. Day 4 adds registration, login, Argon2 password hashing, JWT authentication, and role-based dependencies. Day 5 adds protected grievance submission, tracking, classification recommendations, and status history. Day 6 adds government scheme records, public discovery/search, admin management, and verification status. Day 8 adds a secret-safe Gemini service and an admin-only sample test endpoint.

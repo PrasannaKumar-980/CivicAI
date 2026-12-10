@@ -1,7 +1,9 @@
 import unittest
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -10,6 +12,11 @@ from app.core.database import Base, get_db
 from app.core.security import create_access_token
 from app.main import app
 from app.models import User
+from app.services.gemini_service import (
+    GeminiNotConfiguredError,
+    GeminiProviderError,
+    GeminiTimeoutError,
+)
 
 
 class BackendApiIntegrationTests(unittest.TestCase):
@@ -285,6 +292,71 @@ class BackendApiIntegrationTests(unittest.TestCase):
         self.assertEqual(
             self.client.get(f"/api/v1/schemes/{scheme['id']}").status_code, 404
         )
+
+    def test_ai_status_and_admin_sample_test_never_accept_citizen_content(self) -> None:
+        citizen_headers = self._register("ai-citizen@example.com")
+        _admin, admin_headers = self._role_headers("admin", "ai-admin@example.com")
+
+        key = "test-only-gemini-secret"
+        with patch(
+            "app.core.config.settings.GEMINI_API_KEY", SecretStr(key)
+        ):
+            status_response = self.client.get("/api/v1/ai/status")
+        self.assertEqual(status_response.status_code, 200)
+        self.assertEqual(status_response.json()["provider"], "gemini")
+        self.assertTrue(status_response.json()["configured"])
+        self.assertEqual(status_response.json()["connectivity"], "not_checked")
+        self.assertNotIn(key, status_response.text)
+
+        forbidden = self.client.post("/api/v1/ai/test", headers=citizen_headers)
+        self.assertEqual(forbidden.status_code, 403)
+
+        with patch(
+            "app.routers.ai.gemini_service.generate_text",
+            return_value="Clear information helps residents.",
+        ) as generate_text:
+            successful = self.client.post(
+                "/api/v1/ai/test",
+                headers=admin_headers,
+                json={"prompt": "private citizen grievance text"},
+            )
+        self.assertEqual(successful.status_code, 200)
+        self.assertEqual(
+            successful.json()["response"], "Clear information helps residents."
+        )
+        generate_text.assert_called_once_with(
+            "In one short sentence, explain why clear public service information "
+            "benefits a community."
+        )
+        self.assertNotIn("private citizen grievance text", successful.text)
+
+        with patch(
+            "app.routers.ai.gemini_service.generate_text",
+            side_effect=GeminiNotConfiguredError("private configuration detail"),
+        ):
+            not_configured = self.client.post(
+                "/api/v1/ai/test", headers=admin_headers
+            )
+        self.assertEqual(not_configured.status_code, 503)
+        self.assertNotIn("private configuration detail", not_configured.text)
+
+        with patch(
+            "app.routers.ai.gemini_service.generate_text",
+            side_effect=GeminiProviderError("private provider response"),
+        ):
+            provider_error = self.client.post(
+                "/api/v1/ai/test", headers=admin_headers
+            )
+        self.assertEqual(provider_error.status_code, 502)
+        self.assertNotIn("private provider response", provider_error.text)
+
+        with patch(
+            "app.routers.ai.gemini_service.generate_text",
+            side_effect=GeminiTimeoutError("private prompt"),
+        ):
+            timed_out = self.client.post("/api/v1/ai/test", headers=admin_headers)
+        self.assertEqual(timed_out.status_code, 504)
+        self.assertNotIn("private prompt", timed_out.text)
 
 
 if __name__ == "__main__":
