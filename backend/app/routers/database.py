@@ -22,8 +22,13 @@ def database_check(db: Session = Depends(get_db)) -> dict[str, str]:
             detail="Database connection failed.",
         ) from exc
 
+    dialect = db.get_bind().dialect.name
+    database_name = {
+        "postgresql": "PostgreSQL",
+        "sqlite": "SQLite",
+    }.get(dialect, dialect)
     return {
         "status": "success",
-        "database": "PostgreSQL",
+        "database": database_name,
         "message": "Database connected successfully",
     }

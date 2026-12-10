@@ -59,8 +59,13 @@ The database health endpoint is `GET /api/v1/database/check`. When `DATABASE_URL
 Run the local ORM CRUD and relationship tests, which use an in-memory SQLite database and do not require PostgreSQL:
 
 ```powershell
+pip install -r requirements-dev.txt
 python -m unittest discover -s tests
 ```
+
+For an existing PostgreSQL database, apply `backend/migrations/day5_grievances.sql`
+and then `backend/migrations/day6_schemes.sql` before deploying. The SQLite
+integration tests do not validate PostgreSQL migrations.
 
 ## Authentication
 

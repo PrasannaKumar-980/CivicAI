@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 ComplaintStatus = Literal[
     "pending", "under_review", "in_progress", "resolved", "rejected", "closed"
@@ -12,6 +12,24 @@ ComplaintPriority = Literal["low", "medium", "high", "urgent"]
 class GrievanceCreate(BaseModel):
     title: str = Field(min_length=5, max_length=200)
     description: str = Field(min_length=10, max_length=10_000)
+
+    @field_validator("title")
+    @classmethod
+    def normalize_title(cls, value: str) -> str:
+        normalized = value.strip()
+        if len(normalized) < 5:
+            raise ValueError("Title must contain at least 5 non-whitespace characters")
+        return normalized
+
+    @field_validator("description")
+    @classmethod
+    def normalize_description(cls, value: str) -> str:
+        normalized = value.strip()
+        if len(normalized) < 10:
+            raise ValueError(
+                "Description must contain at least 10 non-whitespace characters"
+            )
+        return normalized
 
 
 class GrievanceStatusUpdate(BaseModel):

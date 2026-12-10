@@ -1,0 +1,291 @@
+import unittest
+from datetime import datetime, timezone
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.core.database import Base, get_db
+from app.core.security import create_access_token
+from app.main import app
+from app.models import User
+
+
+class BackendApiIntegrationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.engine = create_engine(
+            "sqlite+pysqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(self.engine)
+        self.session_factory = sessionmaker(
+            bind=self.engine, autoflush=False, autocommit=False
+        )
+        self.previous_overrides = app.dependency_overrides.copy()
+
+        def override_get_db():
+            with self.session_factory() as db:
+                yield db
+
+        app.dependency_overrides[get_db] = override_get_db
+        self.client = TestClient(app)
+
+    def tearDown(self) -> None:
+        self.client.close()
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(self.previous_overrides)
+        self.engine.dispose()
+
+    def _register(self, email: str) -> dict[str, str]:
+        result = self.client.post(
+            "/api/v1/auth/register",
+            json={
+                "name": "Integration Citizen",
+                "email": email,
+                "password": "valid-test-password",
+            },
+        )
+        self.assertEqual(result.status_code, 201, result.text)
+        return {
+            "Authorization": "Bearer "
+            + self._login(email, "valid-test-password")["access_token"]
+        }
+
+    def _login(self, email: str, password: str) -> dict:
+        result = self.client.post(
+            "/api/v1/auth/login",
+            json={"email": email, "password": password},
+        )
+        self.assertEqual(result.status_code, 200, result.text)
+        return result.json()
+
+    def _role_headers(self, role: str, email: str) -> tuple[User, dict[str, str]]:
+        with self.session_factory() as db:
+            user = User(
+                name=f"Integration {role}",
+                email=email,
+                password_hash="not-used-by-token-test",
+                role=role,
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+            user_id = user.id
+        token = create_access_token(user_id, role)
+        return user, {"Authorization": f"Bearer {token}"}
+
+    def test_registration_login_protected_profile_and_safe_errors(self) -> None:
+        headers = self._register("citizen@example.com")
+        me = self.client.get("/api/v1/users/me", headers=headers)
+        self.assertEqual(me.status_code, 200)
+        self.assertEqual(me.json()["role"], "citizen")
+        self.assertNotIn("password_hash", me.json())
+
+        duplicate = self.client.post(
+            "/api/v1/auth/register",
+            json={
+                "name": "Another Citizen",
+                "email": "citizen@example.com",
+                "password": "different-test-password",
+            },
+        )
+        self.assertEqual(duplicate.status_code, 409)
+        self.assertEqual(duplicate.json()["detail"], "Email already registered")
+
+        invalid_login = self.client.post(
+            "/api/v1/auth/login",
+            json={"email": "citizen@example.com", "password": "wrong-secret"},
+        )
+        self.assertEqual(invalid_login.status_code, 401)
+        self.assertNotIn("wrong-secret", invalid_login.text)
+
+        invalid_input = self.client.post(
+            "/api/v1/auth/register",
+            json={
+                "name": "Sensitive Citizen",
+                "email": "not-an-email",
+                "password": "submitted-secret-value",
+            },
+        )
+        self.assertEqual(invalid_input.status_code, 422)
+        self.assertNotIn("submitted-secret-value", invalid_input.text)
+        self.assertNotIn("not-an-email", invalid_input.text)
+
+        invalid_token = self.client.get(
+            "/api/v1/users/me",
+            headers={"Authorization": "Bearer invalid.token.value"},
+        )
+        self.assertEqual(invalid_token.status_code, 401)
+        self.assertEqual(self.client.get("/api/v1/users/me").status_code, 401)
+
+    def test_home_health_and_database_health_responses(self) -> None:
+        self.assertEqual(self.client.get("/").json()["status"], "running")
+        health = self.client.get("/api/v1/health/")
+        self.assertEqual(health.status_code, 200)
+        self.assertEqual(health.json()["status"], "success")
+        details = self.client.get("/api/v1/health/details")
+        self.assertEqual(details.status_code, 200)
+        database = self.client.get("/api/v1/database/check")
+        self.assertEqual(database.status_code, 200)
+        self.assertEqual(database.json()["status"], "success")
+        self.assertEqual(database.json()["database"], "SQLite")
+
+    def test_citizen_grievance_isolation_officer_updates_and_history(self) -> None:
+        citizen_headers = self._register("owner@example.com")
+        other_headers = self._register("other@example.com")
+
+        invalid_complaint = self.client.post(
+            "/api/v1/complaints/",
+            headers=citizen_headers,
+            json={"title": "       ", "description": "          "},
+        )
+        self.assertEqual(invalid_complaint.status_code, 422)
+        self.assertNotIn("          ", invalid_complaint.text)
+
+        created = self.client.post(
+            "/api/v1/complaints/",
+            headers=citizen_headers,
+            json={
+                "title": "Broken road surface",
+                "description": "A pothole blocks the residential road.",
+            },
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        complaint = created.json()
+        self.assertTrue(complaint["tracking_number"].startswith("CIV-"))
+        self.assertEqual(complaint["status"], "pending")
+        self.assertNotIn("password_hash", created.text)
+
+        self.assertEqual(
+            self.client.get("/api/v1/complaints/", headers=other_headers).json(), []
+        )
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/complaints/{complaint['id']}", headers=other_headers
+            ).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/complaints/track/{complaint['tracking_number']}",
+                headers=other_headers,
+            ).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/complaints/track/{complaint['tracking_number']}",
+                headers=citizen_headers,
+            ).json()["id"],
+            complaint["id"],
+        )
+
+        citizen_status_update = self.client.patch(
+            f"/api/v1/complaints/{complaint['id']}/status",
+            headers=citizen_headers,
+            json={"status": "in_progress"},
+        )
+        self.assertEqual(citizen_status_update.status_code, 403)
+        initial_history = self.client.get(
+            f"/api/v1/complaints/{complaint['id']}/history",
+            headers=citizen_headers,
+        )
+        self.assertEqual(initial_history.status_code, 200)
+        self.assertEqual(initial_history.json()[0]["to_status"], "pending")
+
+        officer, officer_headers = self._role_headers(
+            "officer", "officer@example.com"
+        )
+        changed = self.client.patch(
+            f"/api/v1/complaints/{complaint['id']}/status",
+            headers=officer_headers,
+            json={"status": "in_progress"},
+        )
+        self.assertEqual(changed.status_code, 200, changed.text)
+        self.assertEqual(changed.json()["status"], "in_progress")
+        history = self.client.get(
+            f"/api/v1/complaints/{complaint['id']}/history",
+            headers=citizen_headers,
+        )
+        self.assertEqual(
+            [entry["to_status"] for entry in history.json()],
+            ["pending", "in_progress"],
+        )
+        self.assertEqual(history.json()[1]["changed_by_user_id"], officer.id)
+
+    def test_public_scheme_search_and_admin_management(self) -> None:
+        citizen_headers = self._register("scheme-citizen@example.com")
+        _admin, admin_headers = self._role_headers("admin", "admin@example.com")
+        payload = {
+            "name": "Integration benefit",
+            "category": "education",
+            "description": "Description from the official source.",
+            "eligibility_criteria": "Eligibility from the official source.",
+            "required_documents": [],
+            "application_procedure": "Procedure from the official source.",
+            "source_url": "https://gov.example.test/schemes/integration",
+            "last_verified_at": None,
+        }
+
+        forbidden_create = self.client.post(
+            "/api/v1/schemes/", headers=citizen_headers, json=payload
+        )
+        self.assertEqual(forbidden_create.status_code, 403)
+
+        created = self.client.post(
+            "/api/v1/schemes/", headers=admin_headers, json=payload
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        scheme = created.json()
+        self.assertEqual(scheme["verification_status"], "unverified")
+        self.assertNotIn("password_hash", created.text)
+
+        public_list = self.client.get("/api/v1/schemes/")
+        self.assertEqual(public_list.status_code, 200)
+        self.assertEqual(public_list.json()[0]["id"], scheme["id"])
+        self.assertEqual(
+            self.client.get("/api/v1/schemes/search?q=benefit").json()[0]["id"],
+            scheme["id"],
+        )
+        self.assertEqual(
+            self.client.get(f"/api/v1/schemes/{scheme['id']}").status_code, 200
+        )
+
+        forbidden_update = self.client.put(
+            f"/api/v1/schemes/{scheme['id']}",
+            headers=citizen_headers,
+            json={**payload, "is_active": True},
+        )
+        self.assertEqual(forbidden_update.status_code, 403)
+        forbidden_delete = self.client.delete(
+            f"/api/v1/schemes/{scheme['id']}", headers=citizen_headers
+        )
+        self.assertEqual(forbidden_delete.status_code, 403)
+
+        verified_payload = {
+            **payload,
+            "last_verified_at": datetime.now(timezone.utc).date().isoformat(),
+            "is_active": True,
+        }
+        updated = self.client.put(
+            f"/api/v1/schemes/{scheme['id']}",
+            headers=admin_headers,
+            json=verified_payload,
+        )
+        self.assertEqual(updated.status_code, 200, updated.text)
+        self.assertEqual(updated.json()["verification_status"], "verified")
+
+        deleted = self.client.delete(
+            f"/api/v1/schemes/{scheme['id']}", headers=admin_headers
+        )
+        self.assertEqual(deleted.status_code, 204)
+        self.assertEqual(self.client.get("/api/v1/schemes/").json(), [])
+        self.assertEqual(
+            self.client.get(f"/api/v1/schemes/{scheme['id']}").status_code, 404
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
