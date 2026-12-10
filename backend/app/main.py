@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
-from app.routers import health
+from app.routers import database, health
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -24,6 +24,11 @@ app.include_router(
     health.router,
     prefix=f"{settings.API_PREFIX}/health",
     tags=["Health"],
+)
+app.include_router(
+    database.router,
+    prefix=f"{settings.API_PREFIX}/database",
+    tags=["Database"],
 )
 
 

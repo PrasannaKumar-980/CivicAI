@@ -1,0 +1,8 @@
+from app.core.database import Base, engine
+from app.models import Complaint, Department, User
+
+if engine is None:
+    raise RuntimeError("Set DATABASE_URL in backend/.env before creating tables.")
+
+Base.metadata.create_all(bind=engine)
+print("CivicAI database tables created successfully!")
