@@ -46,6 +46,7 @@ class Complaint(Base):
         onupdate=func.now(),
         nullable=False,
     )
+    resolution_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     user: Mapped[User] = relationship(
         "User", back_populates="complaints", foreign_keys=[user_id]

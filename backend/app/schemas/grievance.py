@@ -34,6 +34,35 @@ class GrievanceCreate(BaseModel):
 
 class GrievanceStatusUpdate(BaseModel):
     status: ComplaintStatus
+    remark: str | None = Field(default=None, max_length=2_000)
+    resolution_note: str | None = Field(default=None, max_length=10_000)
+
+    @field_validator("remark", "resolution_note")
+    @classmethod
+    def normalize_optional_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
+
+class GrievanceAssignment(BaseModel):
+    department_id: int = Field(gt=0)
+    officer_id: int | None = Field(default=None, gt=0)
+    remark: str | None = Field(default=None, max_length=2_000)
+
+
+class ComplaintActionResponse(BaseModel):
+    id: int
+    complaint_id: int
+    officer_id: int
+    action_type: str
+    from_status: str | None
+    to_status: str | None
+    remark: str | None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
 
 
 class DepartmentSummary(BaseModel):
@@ -54,6 +83,7 @@ class GrievanceResponse(BaseModel):
     department: DepartmentSummary | None
     recommended_department: DepartmentSummary | None
     assigned_officer_id: int | None
+    resolution_note: str | None = None
     created_at: datetime
     updated_at: datetime
 

@@ -277,9 +277,13 @@ function Complaints({ token, setAuthMode, toast }) {
     }
   }
 
-  async function updateStatus(id, status) {
+  async function updateStatus(id, status, remark = null, resolutionNote = null) {
     try {
-      await api.patch(`/complaints/${id}/status`, { status })
+      await api.patch(`/complaints/${id}/status`, {
+        status,
+        ...(remark ? { remark } : {}),
+        ...(resolutionNote ? { resolution_note: resolutionNote } : {}),
+      })
       toast('Complaint status updated.')
       await loadComplaints()
     } catch (err) {
@@ -562,6 +566,8 @@ function ComplaintCard({ item, onStatusChange }) {
   const [status, setStatus] = useState(item.status)
   const [history, setHistory] = useState([])
   const [showTimeline, setShowTimeline] = useState(false)
+  const [remark, setRemark] = useState('')
+  const [resolutionNote, setResolutionNote] = useState('')
   const user = JSON.parse(localStorage.getItem('civicai_user') || 'null')
   const canManage = user && ['officer', 'admin'].includes(user.role)
 
@@ -589,7 +595,16 @@ function ComplaintCard({ item, onStatusChange }) {
       </div>
       <button className="text-button timeline-button" onClick={loadHistory}>{showTimeline ? 'Hide timeline' : 'View status timeline'} <Icon name="arrow" size={16} /></button>
       {showTimeline && <div className="complaint-timeline">{history.length === 0 ? <p>No status history available.</p> : history.map(entry => <div className="timeline-entry" key={entry.id}><span></span><div><strong>{statusLabels[entry.to_status] || entry.to_status}</strong><small>{new Date(entry.created_at).toLocaleString()}</small></div></div>)}</div>}
-      {canManage && <div className="status-control"><select value={status} onChange={event => setStatus(event.target.value)}>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><button className="secondary-button" onClick={() => onStatusChange(item.id, status)}>Update</button></div>}
+      {canManage && (
+        <div className="workflow-control">
+          <div className="status-control">
+            <select value={status} onChange={event => setStatus(event.target.value)}>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+            <button className="secondary-button" onClick={() => onStatusChange(item.id, status, remark, resolutionNote)}>Update</button>
+          </div>
+          <label>Officer remark<textarea value={remark} onChange={event => setRemark(event.target.value)} maxLength="2000" placeholder="Internal investigation or action note" /></label>
+          {['resolved','closed'].includes(status) && <label>Resolution note<textarea value={resolutionNote} onChange={event => setResolutionNote(event.target.value)} maxLength="10000" minLength="10" placeholder="Required before resolving or closing" /></label>}
+        </div>
+      )}
     </article>
   )
 }

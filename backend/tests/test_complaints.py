@@ -38,13 +38,14 @@ class ComplaintTests(unittest.TestCase):
             email="other@example.test",
             password_hash="test-hash",
         )
+        self.water_department = Department(department_name="Water Supply")
         self.officer = User(
             name="Test Officer",
             email="officer@example.test",
             password_hash="test-hash",
             role="officer",
+            department=self.water_department,
         )
-        self.water_department = Department(department_name="Water Supply")
         self.session.add_all(
             [self.citizen, self.other_citizen, self.officer, self.water_department]
         )

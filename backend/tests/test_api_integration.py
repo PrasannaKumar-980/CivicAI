@@ -70,11 +70,27 @@ class BackendApiIntegrationTests(unittest.TestCase):
 
     def _role_headers(self, role: str, email: str) -> tuple[User, dict[str, str]]:
         with self.session_factory() as db:
+            department_id = None
+            if role == "officer":
+                department = db.scalar(
+                    select(Department).where(
+                        Department.department_name == "Municipal Administration"
+                    )
+                )
+                if department is None:
+                    department = Department(
+                        department_name="Municipal Administration",
+                        description="Municipal officer department",
+                    )
+                    db.add(department)
+                    db.flush()
+                department_id = department.id
             user = User(
                 name=f"Integration {role}",
                 email=email,
                 password_hash="not-used-by-token-test",
                 role=role,
+                department_id=department_id,
             )
             db.add(user)
             db.commit()

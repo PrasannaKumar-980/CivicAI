@@ -3,6 +3,7 @@ from app.models.complaint_history import ComplaintHistory
 from app.models.department import Department
 from app.models.government_scheme import GovernmentScheme
 from app.models.notification import Notification
+from app.models.complaint_action import ComplaintAction
 from app.models.user import User
 
 __all__ = [
@@ -12,4 +13,5 @@ __all__ = [
     "ComplaintHistory",
     "GovernmentScheme",
     "Notification",
+    "ComplaintAction",
 ]

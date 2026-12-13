@@ -149,6 +149,29 @@ Gemini responses and do not make real API calls. Any future processing of real
 citizen content requires explicit consent and additional data-minimization
 controls.
 
+## Officer complaint workflow
+
+Admins and department-assigned officers can manage complaint assignment,
+status transitions, remarks, and resolution notes. Officers may access only
+complaints in their department or unassigned records available for assignment;
+admins may manage all departments.
+
+- `GET /api/v1/complaints/managed` lists officer/admin workflow complaints.
+- `PATCH /api/v1/complaints/{id}/assignment` assigns a department and optional
+  department officer.
+- `PATCH /api/v1/complaints/{id}/status` validates the status transition and
+  records remarks, resolution notes, and audit actions.
+- `GET /api/v1/complaints/{id}/actions` returns the officer action history.
+
+Resolved or closed complaints require a resolution note. Closing, reopening,
+and unsupported status jumps are rejected. Assignment and status updates retain
+citizen notification behavior.
+
+Apply `backend/migrations/day13_officer_workflow.sql` once to an existing
+PostgreSQL database before deployment. New databases include department
+membership, resolution notes, and complaint actions through
+`python create_tables.py`.
+
 ## Administrative analytics
 
 Complaint totals, status breakdown, department/category/priority counts,

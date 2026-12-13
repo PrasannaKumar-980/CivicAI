@@ -2,7 +2,13 @@ import unittest
 from pathlib import Path
 
 from app.core.database import Base
-from app.models import Complaint, ComplaintHistory, GovernmentScheme, Notification
+from app.models import (
+    Complaint,
+    ComplaintAction,
+    ComplaintHistory,
+    GovernmentScheme,
+    Notification,
+)
 
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -113,6 +119,37 @@ class MigrationContractTests(unittest.TestCase):
         self.assertIn("create table if not exists notifications", normalized)
         self.assertIn("uq_notifications_event_key", normalized)
         self.assertIn("create unique index", normalized)
+
+    def test_day13_migration_matches_officer_workflow_models(self) -> None:
+        migration = (
+            BACKEND_ROOT / "migrations" / "day13_officer_workflow.sql"
+        ).read_text(encoding="utf-8")
+        normalized = migration.lower()
+
+        self.assertIn("department_id", {
+            column.name for column in Base.metadata.tables["users"].columns
+        })
+        self.assertIn("resolution_note", {
+            column.name for column in Base.metadata.tables["complaints"].columns
+        })
+        action_columns = {
+            column.name
+            for column in Base.metadata.tables["complaint_actions"].columns
+        }
+        self.assertTrue(
+            {
+                "complaint_id",
+                "officer_id",
+                "action_type",
+                "from_status",
+                "to_status",
+                "remark",
+                "created_at",
+            }.issubset(action_columns)
+        )
+        self.assertIn("alter table users", normalized)
+        self.assertIn("alter table complaints", normalized)
+        self.assertIn("create table if not exists complaint_actions", normalized)
 
 
 if __name__ == "__main__":

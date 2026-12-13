@@ -5,6 +5,7 @@ from app.models import (
     Department,
     GovernmentScheme,
     Notification,
+    ComplaintAction,
     User,
 )
 
