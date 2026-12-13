@@ -22,6 +22,9 @@ class GovernmentScheme(Base):
     required_documents: Mapped[list[str]] = mapped_column(
         JSON, nullable=False, default=list
     )
+    eligibility_rules: Mapped[dict] = mapped_column(
+        JSON, nullable=False, default=dict
+    )
     application_procedure: Mapped[str] = mapped_column(Text, nullable=False)
     source_url: Mapped[str] = mapped_column(String(2048), nullable=False)
     last_verified_at: Mapped[date | None] = mapped_column(Date, nullable=True)

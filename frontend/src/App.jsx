@@ -666,6 +666,34 @@ function SchemeCard({ scheme, onOpen }) {
 }
 
 function SchemeModal({ scheme, onClose }) {
+  const [profile, setProfile] = useState({ age: '', annual_income: '', state: '', gender: '', category: '' })
+  const [assessment, setAssessment] = useState(null)
+  const [assessmentError, setAssessmentError] = useState('')
+  const [assessing, setAssessing] = useState(false)
+
+  async function assessEligibility(event) {
+    event.preventDefault()
+    setAssessing(true)
+    setAssessment(null)
+    setAssessmentError('')
+    try {
+      const response = await api.post(`/schemes/${scheme.id}/eligibility`, {
+        age: Number(profile.age),
+        annual_income: Number(profile.annual_income),
+        state: profile.state.trim() || null,
+        gender: profile.gender.trim() || null,
+        category: profile.category.trim() || null,
+        is_synthetic: true,
+      })
+      setAssessment(response.data)
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setAssessmentError(typeof detail === 'string' ? detail : 'Sign in to assess synthetic eligibility.')
+    } finally {
+      setAssessing(false)
+    }
+  }
+
   return (
     <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && onClose()}>
       <article className="scheme-modal">
@@ -676,6 +704,18 @@ function SchemeModal({ scheme, onClose }) {
         <div className="scheme-detail"><h3>Eligibility</h3><p>{scheme.eligibility_criteria}</p></div>
         <div className="scheme-detail"><h3>Required documents</h3>{scheme.required_documents?.length ? <ul>{scheme.required_documents.map((document, index) => <li key={index}>{document}</li>)}</ul> : <p>Not specified.</p>}</div>
         <div className="scheme-detail"><h3>How to apply</h3><p>{scheme.application_procedure}</p></div>
+        <div className="eligibility-assessment">
+          <h3>Synthetic eligibility assessment</h3>
+          <p>Use fictional profile values only. This result is non-binding and does not guarantee eligibility.</p>
+          <form onSubmit={assessEligibility}>
+            <label>Age<input type="number" min="0" max="120" value={profile.age} onChange={event => setProfile({ ...profile, age: event.target.value })} required /></label>
+            <label>Annual income<input type="number" min="0" value={profile.annual_income} onChange={event => setProfile({ ...profile, annual_income: event.target.value })} required /></label>
+            <label>State<input value={profile.state} onChange={event => setProfile({ ...profile, state: event.target.value })} placeholder="Synthetic state" /></label>
+            <button className="secondary-button" type="submit" disabled={assessing}>{assessing ? 'Assessing…' : 'Check synthetic eligibility'}</button>
+          </form>
+          {assessmentError && <div className="classification-error" role="alert">{assessmentError}</div>}
+          {assessment && <div className="eligibility-result"><strong>{assessment.assessment.replaceAll('_', ' ')}</strong><p>{assessment.application_guidance}</p><small>{assessment.disclaimer}</small>{assessment.missing_criteria.length > 0 && <p><b>Missing or unconfirmed:</b> {assessment.missing_criteria.join(', ')}</p>}</div>}
+        </div>
         <a className="primary-button" href={scheme.source_url} target="_blank" rel="noreferrer">Visit official source <Icon name="arrow" size={17} /></a>
       </article>
     </div>

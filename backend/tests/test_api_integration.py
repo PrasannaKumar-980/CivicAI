@@ -305,6 +305,31 @@ class BackendApiIntegrationTests(unittest.TestCase):
         public_list = self.client.get("/api/v1/schemes/")
         self.assertEqual(public_list.status_code, 200)
         self.assertEqual(public_list.json()[0]["id"], scheme["id"])
+        synthetic_assessment = self.client.post(
+            f"/api/v1/schemes/{scheme['id']}/eligibility",
+            headers=citizen_headers,
+            json={
+                "age": 25,
+                "annual_income": 200000,
+                "state": "Sample State",
+                "is_synthetic": True,
+            },
+        )
+        self.assertEqual(
+            synthetic_assessment.status_code,
+            200,
+            synthetic_assessment.text,
+        )
+        self.assertIn("disclaimer", synthetic_assessment.json())
+        unauthorized_assessment = self.client.post(
+            f"/api/v1/schemes/{scheme['id']}/eligibility",
+            json={
+                "age": 25,
+                "annual_income": 200000,
+                "is_synthetic": True,
+            },
+        )
+        self.assertEqual(unauthorized_assessment.status_code, 401)
         self.assertEqual(
             self.client.get("/api/v1/schemes/search?q=benefit").json()[0]["id"],
             scheme["id"],

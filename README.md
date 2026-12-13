@@ -122,6 +122,25 @@ Apply `backend/migrations/day6_schemes.sql` once to an existing PostgreSQL
 database before deployment. `python create_tables.py` includes the scheme
 table for new databases.
 
+## Scheme eligibility and update history
+
+Scheme records can include transparent structured eligibility rules. Supported
+rules are `min_age`, `max_age`, `max_annual_income`, `allowed_states`,
+`allowed_genders`, and `allowed_categories`. Unknown or absent rules are
+treated as needs-review rather than guaranteed eligibility.
+
+- `POST /api/v1/schemes/{scheme_id}/eligibility` accepts an authenticated
+  synthetic profile and returns matched, missing, and needs-review criteria.
+- The assessment is non-binding and never stores the submitted profile.
+- `GET /api/v1/schemes/{scheme_id}/history` is admin-only and returns scheme
+  create/update/deactivate audit snapshots.
+- Scheme source URLs must use HTTPS and remain the official application
+  reference.
+
+Apply `backend/migrations/day14_scheme_eligibility.sql` once to an existing
+PostgreSQL database. New databases include eligibility rules and update history
+through `python create_tables.py`.
+
 ## Gemini service
 
 Set `GEMINI_API_KEY` only in the ignored `backend/.env` or the deployment
@@ -206,4 +225,4 @@ database before deployment. New databases include the notification table through
 
 ## Current status
 
-Day 1 established the local toolchain and project baseline. Day 2 added the FastAPI application, configurable settings, CORS, health-check endpoints, and API documentation. Day 3 added SQLAlchemy models, database sessions, and a database health endpoint. Day 4 adds registration, login, Argon2 password hashing, JWT authentication, and role-based dependencies. Day 5 adds protected grievance submission, tracking, classification recommendations, and status history. Day 6 adds government scheme records, public discovery/search, admin management, and verification status. Day 8 adds a secret-safe Gemini service and an admin-only sample test endpoint. Day 10 adds authenticated AI classification for explicitly synthetic examples with mapped department recommendations and privacy safeguards.
+Day 1 established the local toolchain and project baseline. Day 2 added the FastAPI application, configurable settings, CORS, health-check endpoints, and API documentation. Day 3 added SQLAlchemy models, database sessions, and a database health endpoint. Day 4 adds registration, login, Argon2 password hashing, JWT authentication, and role-based dependencies. Day 5 adds protected grievance submission, tracking, classification recommendations, and status history. Day 6 adds government scheme records, public discovery/search, admin management, and verification status. Day 8 adds a secret-safe Gemini service and an admin-only sample test endpoint. Day 10 adds authenticated AI classification for explicitly synthetic examples with mapped department recommendations and privacy safeguards. Day 14 adds structured scheme eligibility assessment and admin-only scheme update history.

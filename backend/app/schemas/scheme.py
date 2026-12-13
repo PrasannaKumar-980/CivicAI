@@ -16,6 +16,9 @@ class SchemeFields(BaseModel):
     application_procedure: str = Field(min_length=1, max_length=10_000)
     source_url: HttpUrl
     last_verified_at: date | None
+    eligibility_rules: dict[str, str | int | float | bool | list[str]] = Field(
+        default_factory=dict
+    )
 
     @field_validator(
         "name",
@@ -72,11 +75,19 @@ class SchemeResponse(BaseModel):
     application_procedure: str
     source_url: str
     last_verified_at: date | None
+    eligibility_rules: dict[str, str | int | float | bool | list[str]] = Field(
+        default_factory=dict
+    )
     is_active: bool
     created_at: datetime
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+    @field_validator("eligibility_rules", mode="before")
+    @classmethod
+    def normalize_missing_rules(cls, value) -> dict:
+        return value if isinstance(value, dict) else {}
 
     @computed_field
     @property
@@ -88,3 +99,47 @@ class SchemeResponse(BaseModel):
             - timedelta(days=SCHEME_VERIFICATION_MAX_AGE_DAYS)
         )
         return "outdated" if self.last_verified_at < cutoff else "verified"
+
+
+class SyntheticEligibilityProfile(BaseModel):
+    age: int = Field(ge=0, le=120)
+    annual_income: float = Field(ge=0)
+    state: str | None = Field(default=None, max_length=100)
+    gender: str | None = Field(default=None, max_length=30)
+    category: str | None = Field(default=None, max_length=100)
+    is_synthetic: Literal[True]
+
+    @field_validator("state", "gender", "category")
+    @classmethod
+    def normalize_optional_profile_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
+
+class EligibilityCriterionResult(BaseModel):
+    criterion: str
+    status: Literal["met", "not_met", "needs_review"]
+    detail: str
+
+
+class SchemeEligibilityResponse(BaseModel):
+    scheme_id: int
+    assessment: Literal["potential_match", "not_match", "needs_review"]
+    matched_criteria: list[str]
+    missing_criteria: list[str]
+    criteria: list[EligibilityCriterionResult]
+    application_guidance: str
+    disclaimer: str
+
+
+class SchemeUpdateHistoryResponse(BaseModel):
+    id: int
+    scheme_id: int
+    changed_by_user_id: int
+    action: str
+    snapshot: dict
+    created_at: datetime
+
+    model_config = {"from_attributes": True}

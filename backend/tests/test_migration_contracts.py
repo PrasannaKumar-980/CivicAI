@@ -8,6 +8,7 @@ from app.models import (
     ComplaintHistory,
     GovernmentScheme,
     Notification,
+    SchemeUpdateHistory,
 )
 
 
@@ -96,6 +97,36 @@ class MigrationContractTests(unittest.TestCase):
         self.assertIn("create table if not exists complaint_history", day5)
         self.assertIn("create table if not exists government_schemes", day6)
         self.assertIn("create index if not exists", day6)
+
+    def test_day14_migration_matches_scheme_eligibility_models(self) -> None:
+        migration = (
+            BACKEND_ROOT / "migrations" / "day14_scheme_eligibility.sql"
+        ).read_text(encoding="utf-8")
+        normalized = migration.lower()
+        scheme_columns = {
+            column.name
+            for column in Base.metadata.tables["government_schemes"].columns
+        }
+        history_columns = {
+            column.name
+            for column in Base.metadata.tables["scheme_update_history"].columns
+        }
+        self.assertIn("eligibility_rules", scheme_columns)
+        self.assertTrue(
+            {
+                "scheme_id",
+                "changed_by_user_id",
+                "action",
+                "snapshot",
+                "created_at",
+            }.issubset(history_columns)
+        )
+        self.assertIn("alter table government_schemes", normalized)
+        self.assertIn("eligibility_rules", normalized)
+        self.assertIn(
+            "create table if not exists scheme_update_history",
+            normalized,
+        )
 
     def test_day12_migration_matches_notification_model(self) -> None:
         migration = (

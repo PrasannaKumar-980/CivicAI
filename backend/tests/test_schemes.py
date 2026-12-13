@@ -11,12 +11,19 @@ from app.routers.schemes import (
     create_scheme,
     deactivate_scheme,
     get_scheme,
+    assess_scheme_eligibility,
+    get_scheme_history,
     list_schemes,
     search_schemes,
     update_scheme,
 )
 from app.routers.users import require_roles
-from app.schemas.scheme import SchemeCreate, SchemeResponse, SchemeUpdate
+from app.schemas.scheme import (
+    SchemeCreate,
+    SchemeResponse,
+    SchemeUpdate,
+    SyntheticEligibilityProfile,
+)
 
 
 class GovernmentSchemeTests(unittest.TestCase):
@@ -124,6 +131,80 @@ class GovernmentSchemeTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as not_found:
             get_scheme(scheme.id, self.session)
         self.assertEqual(not_found.exception.status_code, 404)
+
+    def test_synthetic_eligibility_assessment_is_transparent_and_disclaimers(self) -> None:
+        scheme = create_scheme(
+            self._scheme_input(
+                eligibility_rules={
+                    "min_age": 18,
+                    "max_age": 60,
+                    "max_annual_income": 300000,
+                    "allowed_states": ["Sample State"],
+                }
+            ),
+            self.session,
+            self.admin,
+        )
+        profile = SyntheticEligibilityProfile(
+            age=30,
+            annual_income=250000,
+            state="Sample State",
+            is_synthetic=True,
+        )
+        result = assess_scheme_eligibility(
+            scheme.id,
+            profile,
+            self.session,
+            self.citizen,
+        )
+        self.assertEqual(result.assessment, "potential_match")
+        self.assertIn("Minimum age", result.matched_criteria)
+        self.assertIn("Official verification", result.disclaimer)
+
+        nonmatch = assess_scheme_eligibility(
+            scheme.id,
+            SyntheticEligibilityProfile(
+                age=17,
+                annual_income=400000,
+                state="Other State",
+                is_synthetic=True,
+            ),
+            self.session,
+            self.citizen,
+        )
+        self.assertEqual(nonmatch.assessment, "not_match")
+        self.assertIn("Minimum age", nonmatch.missing_criteria)
+        self.assertIn("Income limit", nonmatch.missing_criteria)
+
+    def test_scheme_updates_are_audited_and_history_is_admin_only(self) -> None:
+        scheme = create_scheme(self._scheme_input(), self.session, self.admin)
+        update = SchemeUpdate(
+            **self._scheme_input(
+                name="Audited benefit",
+                eligibility_rules={"min_age": 21},
+            ).model_dump(),
+            is_active=True,
+        )
+        updated = update_scheme(
+            scheme.id,
+            update,
+            self.session,
+            self.admin,
+        )
+        history = get_scheme_history(
+            scheme.id,
+            self.session,
+            self.admin,
+        )
+        self.assertEqual(updated.eligibility_rules, {"min_age": 21})
+        self.assertEqual([item.action for item in history], ["create", "update"])
+        with self.assertRaises(HTTPException) as raised:
+            get_scheme_history(
+                scheme.id,
+                self.session,
+                self.citizen,
+            )
+        self.assertEqual(raised.exception.status_code, 403)
 
     def test_verification_date_boundaries_and_https_validation(self) -> None:
         today = datetime.now(timezone.utc).date()
