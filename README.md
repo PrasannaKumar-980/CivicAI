@@ -149,6 +149,21 @@ Gemini responses and do not make real API calls. Any future processing of real
 citizen content requires explicit consent and additional data-minimization
 controls.
 
+## Administrative analytics
+
+Complaint totals, status breakdown, department/category/priority counts,
+resolution rate, and daily or monthly trends are available only to
+database-backed `officer` and `admin` accounts.
+
+- `GET /api/v1/analytics/overview` returns anonymized, aggregated complaint
+  statistics.
+- Supported filters are `date_from`, `date_to`, `status`, `category`,
+  `priority`, `department_id`, and `granularity=daily|monthly`.
+- Responses contain only aggregate labels and counts, trend periods, resolution
+  metrics, and deterministic administrative insights. They do not include
+  complaint titles, descriptions, tracking numbers, user identities, or
+  document data.
+
 ## Current status
 
 Day 1 established the local toolchain and project baseline. Day 2 added the FastAPI application, configurable settings, CORS, health-check endpoints, and API documentation. Day 3 added SQLAlchemy models, database sessions, and a database health endpoint. Day 4 adds registration, login, Argon2 password hashing, JWT authentication, and role-based dependencies. Day 5 adds protected grievance submission, tracking, classification recommendations, and status history. Day 6 adds government scheme records, public discovery/search, admin management, and verification status. Day 8 adds a secret-safe Gemini service and an admin-only sample test endpoint. Day 10 adds authenticated AI classification for explicitly synthetic examples with mapped department recommendations and privacy safeguards.

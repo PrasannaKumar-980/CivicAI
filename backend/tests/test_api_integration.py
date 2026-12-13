@@ -4,14 +4,14 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base, get_db
 from app.core.security import create_access_token
 from app.main import app
-from app.models import User
+from app.models import Complaint, Department, User
 from app.services.gemini_service import (
     GeminiNotConfiguredError,
     GeminiProviderError,
@@ -463,6 +463,120 @@ class BackendApiIntegrationTests(unittest.TestCase):
             )
         self.assertEqual(timeout.status_code, 504)
         self.assertNotIn("private synthetic prompt", timeout.text)
+
+    def test_admin_analytics_are_aggregated_authorized_and_filterable(self) -> None:
+        citizen_headers = self._register("analytics-citizen@example.com")
+        _officer, officer_headers = self._role_headers(
+            "officer", "analytics-officer@example.com"
+        )
+        with self.session_factory() as db:
+            water = Department(
+                department_name="Water Resources Department",
+                description="Water services",
+            )
+            roads = Department(
+                department_name="Public Works Department",
+                description="Road services",
+            )
+            db.add_all([water, roads])
+            db.flush()
+            citizen_id = db.scalar(
+                select(User.id).where(
+                    User.email == "analytics-citizen@example.com"
+                )
+            )
+            db.add_all(
+                [
+                    Complaint(
+                        user_id=citizen_id,
+                        department=water,
+                        title="Fictional water issue",
+                        description="A fictional aggregate test description.",
+                        category="water_supply",
+                        priority="high",
+                        status="pending",
+                    ),
+                    Complaint(
+                        user_id=citizen_id,
+                        department=roads,
+                        title="Fictional road issue",
+                        description="A fictional aggregate road test.",
+                        category="roads",
+                        priority="urgent",
+                        status="resolved",
+                    ),
+                    Complaint(
+                        user_id=citizen_id,
+                        recommended_department=water,
+                        title="Fictional unassigned issue",
+                        description="A fictional aggregate unassigned test.",
+                        category="water_supply",
+                        priority="medium",
+                        status="resolved",
+                    ),
+                ]
+            )
+            db.commit()
+
+        unauthorized = self.client.get(
+            "/api/v1/analytics/overview",
+            headers=citizen_headers,
+        )
+        self.assertEqual(unauthorized.status_code, 403)
+
+        missing_auth = self.client.get("/api/v1/analytics/overview")
+        self.assertEqual(missing_auth.status_code, 401)
+
+        response = self.client.get(
+            "/api/v1/analytics/overview",
+            headers=officer_headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        analytics = response.json()
+        self.assertEqual(analytics["summary"]["total"], 3)
+        self.assertEqual(analytics["summary"]["pending"], 1)
+        self.assertEqual(analytics["summary"]["resolved"], 2)
+        self.assertEqual(analytics["summary"]["resolution_rate"], 66.7)
+        self.assertEqual(
+            analytics["categories"][0],
+            {"name": "water_supply", "count": 2},
+        )
+        self.assertEqual(
+            next(
+                item["count"]
+                for item in analytics["departments"]
+                if item["name"] == "Water Resources Department"
+            ),
+            2,
+        )
+        self.assertEqual(
+            next(
+                item["count"]
+                for item in analytics["priorities"]
+                if item["name"] == "urgent"
+            ),
+            1,
+        )
+        response_text = response.text
+        self.assertNotIn("Fictional water issue", response_text)
+        self.assertNotIn("analytics-citizen@example.com", response_text)
+        self.assertNotIn("tracking_number", response_text)
+
+        filtered = self.client.get(
+            "/api/v1/analytics/overview",
+            headers=officer_headers,
+            params={"status": "resolved", "granularity": "monthly"},
+        )
+        self.assertEqual(filtered.status_code, 200)
+        self.assertEqual(filtered.json()["summary"]["total"], 2)
+        self.assertEqual(filtered.json()["granularity"], "monthly")
+
+        invalid_range = self.client.get(
+            "/api/v1/analytics/overview",
+            headers=officer_headers,
+            params={"date_from": "2026-12-31", "date_to": "2026-01-01"},
+        )
+        self.assertEqual(invalid_range.status_code, 422)
 
 
 if __name__ == "__main__":

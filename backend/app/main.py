@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
-from app.routers import ai, auth, complaints, database, health, schemes, users
+from app.routers import ai, analytics, auth, complaints, database, health, schemes, users
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -72,6 +72,11 @@ app.include_router(
     ai.router,
     prefix=f"{settings.API_PREFIX}/ai",
     tags=["AI"],
+)
+app.include_router(
+    analytics.router,
+    prefix=f"{settings.API_PREFIX}/analytics",
+    tags=["Analytics"],
 )
 
 

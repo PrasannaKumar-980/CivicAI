@@ -17,6 +17,7 @@ function Icon({ name, size = 20 }) {
     arrow: <><path d="M5 12h14M13 6l6 6-6 6"/></>,
     pin: <><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0z"/><circle cx="12" cy="10" r="2"/></>,
     spark: <><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/><path d="m19 14 1 2.5 2.5 1-2.5 1L19 21l-1-2.5-2.5-1 2.5-1L19 14z"/></>,
+    chart: <><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></>,
   }
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
 }
@@ -79,6 +80,7 @@ function App() {
           <NavButton icon="file" label="My complaints" active={activeView === 'complaints'} onClick={() => setActiveView('complaints')} />
           <NavButton icon="search" label="Schemes" active={activeView === 'schemes'} onClick={() => setActiveView('schemes')} />
           <NavButton icon="spark" label="AI insights" active={activeView === 'intelligence'} onClick={() => setActiveView('intelligence')} />
+          {user && ['officer', 'admin'].includes(user.role) && <NavButton icon="chart" label="Analytics" active={activeView === 'analytics'} onClick={() => setActiveView('analytics')} />}
         </nav>
         <div className="sidebar-help">
           <span className="help-icon">?</span>
@@ -91,7 +93,7 @@ function App() {
         <header className="topbar">
           <div>
             <p className="eyebrow">Citizen services portal</p>
-            <h1>{activeView === 'dashboard' ? 'Good morning' : activeView === 'complaints' ? 'Complaints' : activeView === 'schemes' ? 'Government schemes' : 'AI Complaint Intelligence'}</h1>
+            <h1>{activeView === 'dashboard' ? 'Good morning' : activeView === 'complaints' ? 'Complaints' : activeView === 'schemes' ? 'Government schemes' : activeView === 'analytics' ? 'Administrative Analytics' : 'AI Complaint Intelligence'}</h1>
           </div>
           <div className="topbar-actions">
             <button className="icon-button" aria-label="Notifications"><Icon name="bell" /></button>
@@ -111,6 +113,7 @@ function App() {
         {activeView === 'complaints' && <Complaints token={token} setAuthMode={setAuthMode} toast={setToast} />}
         {activeView === 'schemes' && <Schemes toast={setToast} />}
         {activeView === 'intelligence' && <ComplaintIntelligence token={token} setAuthMode={setAuthMode} />}
+        {activeView === 'analytics' && <AnalyticsDashboard token={token} setAuthMode={setAuthMode} />}
       </main>
 
       {authMode && <AuthModal mode={authMode} setMode={setAuthMode} onClose={() => setAuthMode(null)} onLogin={login} toast={setToast} />}
@@ -153,6 +156,7 @@ function Dashboard({ user, setView, setAuthMode }) {
           <ActionCard icon="search" title="Find schemes" text="Search verified public schemes and eligibility criteria." onClick={() => setView('schemes')} />
           <ActionCard icon="pin" title="Track progress" text="Track a complaint using its unique tracking number." onClick={() => setView('complaints')} />
           <ActionCard icon="spark" title="AI complaint intelligence" text="Try classification with a fictional, non-sensitive example." onClick={() => setView('intelligence')} />
+          {user && ['officer', 'admin'].includes(user.role) && <ActionCard icon="chart" title="Administrative analytics" text="Review anonymized complaint trends and department performance." onClick={() => setView('analytics')} />}
         </div>
       </section>
     </div>
@@ -311,6 +315,118 @@ function Complaints({ token, setAuthMode, toast }) {
           <div className="complaint-list">{complaints.map(item => <ComplaintCard key={item.id} item={item} onStatusChange={updateStatus} />)}</div>}
       </section>
     </div>
+  )
+}
+
+function AnalyticsDashboard({ token, setAuthMode }) {
+  const [analytics, setAnalytics] = useState(null)
+  const [filters, setFilters] = useState({ status: '', category: '', priority: '', granularity: 'daily' })
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  const loadAnalytics = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const params = {}
+      if (filters.status) params.status = filters.status
+      if (filters.category) params.category = filters.category
+      if (filters.priority) params.priority = filters.priority
+      params.granularity = filters.granularity
+      const response = await api.get('/analytics/overview', { params })
+      setAnalytics(response.data)
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to load analytics.')
+    } finally {
+      setLoading(false)
+    }
+  }, [filters])
+
+  useEffect(() => {
+    if (token) {
+      const timer = setTimeout(() => loadAnalytics(), 0)
+      return () => clearTimeout(timer)
+    }
+  }, [token, loadAnalytics])
+
+  function updateFilter(event) {
+    setFilters(current => ({ ...current, [event.target.name]: event.target.value }))
+  }
+
+  if (!token) {
+    return <div className="content empty-state"><span className="empty-icon"><Icon name="chart" size={28} /></span><h2>Authorization required</h2><p>Sign in with an officer or administrator account.</p><button className="primary-button" onClick={() => setAuthMode('login')}>Sign in</button></div>
+  }
+
+  const maxDepartment = analytics ? Math.max(1, ...analytics.departments.map(item => item.count)) : 1
+  const maxCategory = analytics ? Math.max(1, ...analytics.categories.map(item => item.count)) : 1
+  const maxTrend = analytics ? Math.max(1, ...analytics.trends.map(item => item.count)) : 1
+
+  return (
+    <div className="content analytics-content">
+      <section className="analytics-toolbar">
+        <div>
+          <span className="card-kicker">Anonymized operations</span>
+          <h2>Complaint overview</h2>
+        </div>
+        <button className="secondary-button" onClick={loadAnalytics} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
+      </section>
+
+      <form className="analytics-filters" onSubmit={event => { event.preventDefault(); loadAnalytics() }}>
+        <label>Status<select name="status" value={filters.status} onChange={updateFilter}><option value="">All statuses</option>{Object.keys(statusLabels).map(status => <option key={status} value={status}>{statusLabels[status]}</option>)}</select></label>
+        <label>Category<select name="category" value={filters.category} onChange={updateFilter}><option value="">All categories</option>{['water_supply','sanitation','roads','electricity','public_safety','healthcare','education','other'].map(category => <option key={category} value={category}>{category.replaceAll('_',' ')}</option>)}</select></label>
+        <label>Priority<select name="priority" value={filters.priority} onChange={updateFilter}><option value="">All priorities</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
+        <label>Trend<select name="granularity" value={filters.granularity} onChange={updateFilter}><option value="daily">Daily</option><option value="monthly">Monthly</option></select></label>
+      </form>
+
+      {error && <div className="classification-error" role="alert">{error}</div>}
+      {analytics && (
+        <>
+          <section className="analytics-summary">
+            <MetricCard label="Total complaints" value={analytics.summary.total} />
+            <MetricCard label="Pending" value={analytics.summary.pending} />
+            <MetricCard label="In progress" value={analytics.summary.in_progress} />
+            <MetricCard label="Resolved" value={analytics.summary.resolved} />
+            <MetricCard label="Resolution rate" value={`${analytics.summary.resolution_rate}%`} accent />
+          </section>
+
+          <section className="analytics-insights">
+            <div className="section-heading"><div><span className="card-kicker">Administrative intelligence</span><h2>Key insights</h2></div></div>
+            <div className="insight-grid">{analytics.insights.map((insight, index) => <article className="insight-card" key={insight}><span>{String(index + 1).padStart(2, '0')}</span><p>{insight}</p></article>)}</div>
+          </section>
+
+          <section className="analytics-grid">
+            <ChartCard title="Department distribution" items={analytics.departments} max={maxDepartment} />
+            <ChartCard title="Category distribution" items={analytics.categories} max={maxCategory} />
+          </section>
+
+          <section className="analytics-grid">
+            <ChartCard title="Priority distribution" items={analytics.priorities} max={Math.max(1, ...analytics.priorities.map(item => item.count))} />
+            <ChartCard title="Status breakdown" items={analytics.status_breakdown} max={Math.max(1, ...analytics.status_breakdown.map(item => item.count))} />
+          </section>
+
+          <section className="trend-card">
+            <div className="section-heading"><div><span className="card-kicker">{filters.granularity} trend</span><h2>Complaint volume</h2></div></div>
+            {analytics.trends.length === 0 ? <div className="empty-inline"><p>No matching trends.</p></div> : (
+              <div className="trend-bars">{analytics.trends.map(item => <div className="trend-column" key={item.period}><div className="trend-value">{item.count}</div><div className="trend-bar" style={{ height: `${Math.max(8, (item.count / maxTrend) * 150)}px` }}></div><span>{item.period}</span></div>)}</div>
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  )
+}
+
+function MetricCard({ label, value, accent = false }) {
+  return <article className={accent ? 'metric-card accent' : 'metric-card'}><span>{label}</span><strong>{value}</strong></article>
+}
+
+function ChartCard({ title, items, max }) {
+  return (
+    <article className="chart-card">
+      <h3>{title}</h3>
+      {items.length === 0 ? <p className="chart-empty">No matching records.</p> : <div className="bar-list">{items.map(item => <div className="bar-row" key={item.name}><div><span>{item.name}</span><strong>{item.count}</strong></div><div className="bar-track"><div className="bar-fill" style={{ width: `${(item.count / max) * 100}%` }}></div></div></div>)}</div>}
+    </article>
   )
 }
 
