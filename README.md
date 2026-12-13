@@ -407,6 +407,59 @@ database-backed `officer` and `admin` accounts.
   complaint titles, descriptions, tracking numbers, user identities, or
   document data.
 
+### Government intelligence
+
+The cross-module government intelligence API and dashboard are administrator-only:
+
+- `GET /api/v1/admin/intelligence/overview`
+- `GET /api/v1/admin/intelligence/complaints`
+- `GET /api/v1/admin/intelligence/schemes`
+- `GET /api/v1/admin/intelligence/service-requests`
+- `GET /api/v1/admin/intelligence/departments`
+- `GET /api/v1/admin/intelligence/trends`
+- `GET /api/v1/admin/intelligence/ai-insights`
+- `GET /api/v1/admin/intelligence/reports` exports aggregate CSV data.
+
+All endpoints accept inclusive UTC `date_from` and `date_to` dates, an optional
+`department_id`, and an optional exact `status`. Complaints are filtered by
+`created_at`; submitted scheme applications and service requests are filtered
+by `submitted_at`. Complaint department metrics use the assigned department or,
+when absent, the recommended department. Scheme application department metrics
+use the assigned officer's department; service requests use their stored
+department. Daily trends require both dates and span at most 366 days; monthly
+date ranges are limited to five years. Department and officer summary lists
+support `limit` and `offset`.
+
+Metric definitions:
+
+- Complaint totals include every matching complaint. Pending workload includes
+  `pending` and `under_review`; `in_progress` is reported separately.
+- Scheme totals include submitted applications only; `SUBMITTED`,
+  `UNDER_REVIEW`, and `ADDITIONAL_INFORMATION_REQUIRED` count as pending.
+  Eligibility is not treated as an approval.
+- Service request totals include submitted requests only; active statuses count
+  as pending. Overdue means a non-terminal submitted request has an explicitly
+  assigned `due_at` earlier than the current UTC time. Missing due dates are
+  not overdue.
+- Processing time uses only completed service requests with a submitted time
+  and a recorded completion history event later than submission. Department
+  completion rate is completed submitted requests divided by all matching
+  submitted requests for that department.
+- Department total workload is the sum of assigned complaints, submitted
+  applications, and submitted service requests. Department trend rows group
+  requests by submission period and show how many in each cohort are currently
+  completed.
+- AI insights send Gemini only allowlisted aggregate topics, fact identifiers,
+  and numeric metrics. Groups smaller than three are excluded from AI
+  candidates. Gemini only ranks existing facts; CivicAI renders their
+  deterministic, source-backed wording. Invalid or unavailable model output
+  uses a deterministic fallback. Citizen data, record identifiers, free text,
+  and document contents are never sent. These insights are advisory and make
+  no official decisions.
+
+These endpoints add no database tables or migration; the existing complaint
+analytics endpoint remains available to officers and administrators.
+
 ## Complaint notifications and status history
 
 Complaint submission and officer/admin status changes create in-app

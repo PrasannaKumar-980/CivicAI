@@ -1,18 +1,17 @@
-from collections import Counter
-from datetime import date, datetime, time, timezone
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Literal
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import case, func, select
+from sqlalchemy.orm import Session
 
-from app.models import Complaint
+from app.models import Complaint, Department
 from app.schemas.analytics import (
     AnalyticsCount,
     AnalyticsOverview,
     AnalyticsSummary,
     AnalyticsTrend,
 )
-
 
 VALID_STATUSES = (
     "pending",
@@ -24,25 +23,17 @@ VALID_STATUSES = (
 )
 
 
-def _date_bounds(
-    date_from: date | None,
-    date_to: date | None,
-) -> tuple[datetime | None, datetime | None]:
-    start = (
-        datetime.combine(date_from, time.min, tzinfo=timezone.utc)
-        if date_from
-        else None
-    )
-    end = (
-        datetime.combine(date_to, time.max, tzinfo=timezone.utc)
-        if date_to
-        else None
-    )
-    return start, end
+@dataclass(frozen=True)
+class ComplaintAggregateData:
+    total: int
+    status_counts: dict[str, int]
+    departments: list[AnalyticsCount]
+    categories: list[AnalyticsCount]
+    priorities: list[AnalyticsCount]
+    trends: list[AnalyticsTrend]
 
 
-def _complaints_for_analytics(
-    db: Session,
+def _complaint_filters(
     *,
     date_from: date | None,
     date_to: date | None,
@@ -50,39 +41,132 @@ def _complaints_for_analytics(
     category: str | None,
     priority: str | None,
     department_id: int | None,
-) -> list[Complaint]:
-    start, end = _date_bounds(date_from, date_to)
-    query = select(Complaint).options(
-        selectinload(Complaint.department),
-        selectinload(Complaint.recommended_department),
-    )
-    if start is not None:
-        query = query.where(Complaint.created_at >= start)
-    if end is not None:
-        query = query.where(Complaint.created_at <= end)
+) -> list:
+    filters = []
+    if date_from is not None:
+        start = datetime.combine(date_from, time.min, tzinfo=timezone.utc)
+        filters.append(Complaint.created_at >= start)
+    if date_to is not None:
+        end = datetime.combine(
+            date_to + timedelta(days=1), time.min, tzinfo=timezone.utc
+        )
+        filters.append(Complaint.created_at < end)
     if status is not None:
-        query = query.where(Complaint.status == status)
+        filters.append(Complaint.status == status)
     if category is not None:
-        query = query.where(Complaint.category == category)
+        filters.append(Complaint.category == category)
     if priority is not None:
-        query = query.where(Complaint.priority == priority)
+        filters.append(Complaint.priority == priority)
     if department_id is not None:
-        query = query.where(
+        filters.append(
             (Complaint.department_id == department_id)
             | (
-                (Complaint.department_id.is_(None))
+                Complaint.department_id.is_(None)
                 & (Complaint.recommended_department_id == department_id)
             )
         )
-    return list(db.scalars(query))
+    return filters
 
 
-def _counts(values: list[str]) -> list[AnalyticsCount]:
-    counter = Counter(values)
+def _period_expression(
+    db: Session,
+    column,
+    granularity: Literal["daily", "monthly"],
+):
+    if db.get_bind().dialect.name == "sqlite":
+        format_string = "%Y-%m-%d" if granularity == "daily" else "%Y-%m"
+        return func.strftime(format_string, column)
+    format_string = "YYYY-MM-DD" if granularity == "daily" else "YYYY-MM"
+    return func.to_char(func.timezone("UTC", column), format_string)
+
+
+def _group_counts(db: Session, statement) -> list[AnalyticsCount]:
     return [
         AnalyticsCount(name=name, count=count)
-        for name, count in sorted(counter.items(), key=lambda item: (-item[1], item[0]))
+        for name, count in db.execute(statement).all()
     ]
+
+
+def get_complaint_aggregate_data(
+    db: Session,
+    *,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    status: str | None = None,
+    category: str | None = None,
+    priority: str | None = None,
+    department_id: int | None = None,
+    granularity: Literal["daily", "monthly"] = "daily",
+) -> ComplaintAggregateData:
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise ValueError("date_from cannot be after date_to")
+    filters = _complaint_filters(
+        date_from=date_from,
+        date_to=date_to,
+        status=status,
+        category=category,
+        priority=priority,
+        department_id=department_id,
+    )
+    count = db.scalar(
+        select(func.count()).select_from(Complaint).where(*filters)
+    ) or 0
+    status_rows = db.execute(
+        select(Complaint.status, func.count())
+        .where(*filters)
+        .group_by(Complaint.status)
+    ).all()
+    status_counts = {name: value for name, value in status_rows}
+
+    category_expr = func.coalesce(Complaint.category, "Unclassified")
+    priority_expr = func.coalesce(Complaint.priority, "unknown")
+    department_id_expr = case(
+        (Complaint.department_id.is_not(None), Complaint.department_id),
+        else_=Complaint.recommended_department_id,
+    )
+    department_name_expr = func.coalesce(Department.department_name, "Unassigned")
+    departments = _group_counts(
+        db,
+        select(department_name_expr, func.count())
+        .select_from(Complaint)
+        .outerjoin(Department, Department.id == department_id_expr)
+        .where(*filters)
+        .group_by(department_name_expr)
+        .order_by(func.count().desc(), department_name_expr),
+    )
+    categories = _group_counts(
+        db,
+        select(category_expr, func.count())
+        .where(*filters)
+        .group_by(category_expr)
+        .order_by(func.count().desc(), category_expr),
+    )
+    priorities = _group_counts(
+        db,
+        select(priority_expr, func.count())
+        .where(*filters)
+        .group_by(priority_expr)
+        .order_by(func.count().desc(), priority_expr),
+    )
+    period_expr = _period_expression(db, Complaint.created_at, granularity)
+    trends = [
+        AnalyticsTrend(period=period, count=value)
+        for period, value in db.execute(
+            select(period_expr, func.count())
+            .where(*filters)
+            .group_by(period_expr)
+            .order_by(period_expr)
+        ).all()
+        if period is not None
+    ]
+    return ComplaintAggregateData(
+        total=count,
+        status_counts=status_counts,
+        departments=departments,
+        categories=categories,
+        priorities=priorities,
+        trends=trends,
+    )
 
 
 def get_analytics_overview(
@@ -96,9 +180,7 @@ def get_analytics_overview(
     department_id: int | None = None,
     granularity: Literal["daily", "monthly"] = "daily",
 ) -> AnalyticsOverview:
-    if date_from is not None and date_to is not None and date_from > date_to:
-        raise ValueError("date_from cannot be after date_to")
-    complaints = _complaints_for_analytics(
+    data = get_complaint_aggregate_data(
         db,
         date_from=date_from,
         date_to=date_to,
@@ -106,68 +188,30 @@ def get_analytics_overview(
         category=category,
         priority=priority,
         department_id=department_id,
+        granularity=granularity,
     )
-
-    status_counts = Counter(complaint.status for complaint in complaints)
-    categories = [
-        complaint.category or "Unclassified"
-        for complaint in complaints
-    ]
-    priorities = [
-        complaint.priority or "unknown"
-        for complaint in complaints
-    ]
-
-    departments: list[str] = []
-    for complaint in complaints:
-        if complaint.department is not None:
-            departments.append(complaint.department.department_name)
-        elif complaint.recommended_department is not None:
-            departments.append(complaint.recommended_department.department_name)
-        else:
-            departments.append("Unassigned")
-
-    total = len(complaints)
-    resolved = status_counts["resolved"]
+    status_counts = data.status_counts
+    total = data.total
+    resolved = status_counts.get("resolved", 0)
     resolution_rate = round((resolved / total * 100) if total else 0, 1)
     summary = AnalyticsSummary(
         total=total,
-        pending=status_counts["pending"],
-        under_review=status_counts["under_review"],
-        in_progress=status_counts["in_progress"],
+        pending=status_counts.get("pending", 0),
+        under_review=status_counts.get("under_review", 0),
+        in_progress=status_counts.get("in_progress", 0),
         resolved=resolved,
-        rejected=status_counts["rejected"],
-        closed=status_counts["closed"],
+        rejected=status_counts.get("rejected", 0),
+        closed=status_counts.get("closed", 0),
         resolution_rate=resolution_rate,
     )
-
-    trend_counts: Counter[str] = Counter()
-    for complaint in complaints:
-        created = complaint.created_at
-        if created.tzinfo is None:
-            created = created.replace(tzinfo=timezone.utc)
-        period_format = "%Y-%m-%d" if granularity == "daily" else "%Y-%m"
-        period = created.astimezone(timezone.utc).strftime(period_format)
-        trend_counts[period] += 1
-
-    trends = [
-        AnalyticsTrend(period=period, count=count)
-        for period, count in sorted(trend_counts.items())
-    ]
-    department_counts = _counts(departments)
-    category_counts = _counts(categories)
-    priority_counts = _counts(priorities)
     status_breakdown = [
-        AnalyticsCount(name=status_name, count=status_counts[status_name])
-        for status_name in VALID_STATUSES
+        AnalyticsCount(name=name, count=status_counts.get(name, 0))
+        for name in VALID_STATUSES
     ]
-
-    busiest_department = department_counts[0].name if department_counts else "None"
-    busiest_category = category_counts[0].name if category_counts else "None"
+    busiest_department = data.departments[0].name if data.departments else "None"
+    busiest_category = data.categories[0].name if data.categories else "None"
     high_priority = sum(
-        item.count
-        for item in priority_counts
-        if item.name in {"high", "urgent"}
+        item.count for item in data.priorities if item.name in {"high", "urgent"}
     )
     insights = [
         (
@@ -191,14 +235,13 @@ def get_analytics_overview(
             else "Priority insights will appear when data is available."
         ),
     ]
-
     return AnalyticsOverview(
         summary=summary,
-        departments=department_counts,
-        categories=category_counts,
-        priorities=priority_counts,
+        departments=data.departments,
+        categories=data.categories,
+        priorities=data.priorities,
         status_breakdown=status_breakdown,
-        trends=trends,
+        trends=data.trends,
         insights=insights,
         filters={
             "date_from": date_from.isoformat() if date_from else None,

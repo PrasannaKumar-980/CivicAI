@@ -126,6 +126,7 @@ function App() {
           <NavButton icon="spark" label="AI insights" active={activeView === 'intelligence'} onClick={() => setActiveView('intelligence')} />
           <NavButton icon="spark" label="Assistant" active={activeView === 'assistant'} onClick={() => setActiveView('assistant')} />
           {user && ['officer', 'admin'].includes(user.role) && <NavButton icon="chart" label="Analytics" active={activeView === 'analytics'} onClick={() => setActiveView('analytics')} />}
+          {user?.role === 'admin' && <NavButton icon="chart" label="Government intelligence" active={activeView === 'government-intelligence'} onClick={() => setActiveView('government-intelligence')} />}
           {token && <NavButton icon="bell" label="Notifications" active={activeView === 'notifications'} onClick={() => setActiveView('notifications')} />}
         </nav>
         <div className="sidebar-help">
@@ -139,7 +140,7 @@ function App() {
         <header className="topbar">
           <div>
             <p className="eyebrow">Citizen services portal</p>
-            <h1>{activeView === 'dashboard' ? 'Good morning' : activeView === 'complaints' ? 'Complaints' : activeView === 'schemes' ? 'Government schemes' : activeView === 'services' ? 'Government services' : activeView === 'applications' ? user?.role === 'officer' ? 'Scheme application reviews' : user?.role === 'admin' ? 'Scheme application monitoring' : 'My scheme applications' : activeView === 'service-requests' ? user?.role === 'officer' ? 'Assigned service requests' : user?.role === 'admin' ? 'Service request monitoring' : 'My service requests' : activeView === 'assistant' ? 'Citizen assistant' : activeView === 'analytics' ? 'Administrative Analytics' : activeView === 'notifications' ? 'Notifications' : 'AI Complaint Intelligence'}</h1>
+            <h1>{activeView === 'dashboard' ? 'Good morning' : activeView === 'complaints' ? 'Complaints' : activeView === 'schemes' ? 'Government schemes' : activeView === 'services' ? 'Government services' : activeView === 'applications' ? user?.role === 'officer' ? 'Scheme application reviews' : user?.role === 'admin' ? 'Scheme application monitoring' : 'My scheme applications' : activeView === 'service-requests' ? user?.role === 'officer' ? 'Assigned service requests' : user?.role === 'admin' ? 'Service request monitoring' : 'My service requests' : activeView === 'assistant' ? 'Citizen assistant' : activeView === 'analytics' ? 'Administrative Analytics' : activeView === 'government-intelligence' ? 'Government Intelligence' : activeView === 'notifications' ? 'Notifications' : 'AI Complaint Intelligence'}</h1>
           </div>
           <div className="topbar-actions">
             <button className="icon-button" aria-label="Notifications" onClick={() => token ? setActiveView('notifications') : setAuthMode('login')}><Icon name="bell" /></button>
@@ -164,6 +165,7 @@ function App() {
         {activeView === 'intelligence' && <ComplaintIntelligence token={token} setAuthMode={setAuthMode} />}
         {activeView === 'assistant' && <CitizenAssistant token={token} setAuthMode={setAuthMode} />}
         {activeView === 'analytics' && <AnalyticsDashboard token={token} setAuthMode={setAuthMode} />}
+        {activeView === 'government-intelligence' && <GovernmentIntelligence token={token} user={user} setAuthMode={setAuthMode} />}
         {activeView === 'notifications' && <NotificationsView token={token} setAuthMode={setAuthMode} />}
       </main>
 
@@ -210,6 +212,7 @@ function Dashboard({ user, setView, setAuthMode }) {
           <ActionCard icon="grid" title="Government services" text="Find service requirements, departments, and application instructions." onClick={() => user ? setView('services') : setAuthMode('login')} />
           <ActionCard icon="pin" title="Track progress" text="Track a complaint using its unique tracking number." onClick={() => setView('complaints')} />
           <ActionCard icon="spark" title="AI complaint intelligence" text="Try classification with a fictional, non-sensitive example." onClick={() => setView('intelligence')} />
+          {user?.role === 'admin' && <ActionCard icon="chart" title="Government intelligence" text="Review aggregated workloads, department performance, trends, and advisory insights." onClick={() => setView('government-intelligence')} />}
           {user && ['officer', 'admin'].includes(user.role) && <ActionCard icon="chart" title="Administrative analytics" text="Review anonymized complaint trends and department performance." onClick={() => setView('analytics')} />}
         </div>
       </section>
@@ -471,6 +474,216 @@ function AnalyticsDashboard({ token, setAuthMode }) {
           </section>
         </>
       )}
+    </div>
+  )
+}
+
+function GovernmentIntelligence({ token, user, setAuthMode }) {
+  function defaultFilters() {
+    const toInputDate = date => [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, '0'),
+      String(date.getDate()).padStart(2, '0'),
+    ].join('-')
+    const end = new Date()
+    const start = new Date(end)
+    start.setDate(start.getDate() - 89)
+    return {
+      date_from: toInputDate(start),
+      date_to: toInputDate(end),
+      department_id: '',
+      status: '',
+      granularity: 'monthly',
+    }
+  }
+  const [filters, setFilters] = useState(defaultFilters)
+  const [appliedFilters, setAppliedFilters] = useState(() => filters)
+  const [data, setData] = useState(null)
+  const [departments, setDepartments] = useState([])
+  const [loading, setLoading] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [error, setError] = useState('')
+  const requestSequence = useRef(0)
+
+  const loadIntelligence = useCallback(async () => {
+    if (!token || user?.role !== 'admin') return
+    const sequence = ++requestSequence.current
+    setLoading(true)
+    setError('')
+    const params = Object.fromEntries(
+      Object.entries(appliedFilters).filter(([, value]) => value !== '')
+    )
+    try {
+      const insightsRequest = api.get('/admin/intelligence/ai-insights', { params }).then(
+        response => ({ data: response.data }),
+        requestError => ({ error: requestError })
+      )
+      const [overview, complaints, schemes, requests, departmentStats, trends] = await Promise.all([
+        api.get('/admin/intelligence/overview', { params }),
+        api.get('/admin/intelligence/complaints', { params }),
+        api.get('/admin/intelligence/schemes', { params }),
+        api.get('/admin/intelligence/service-requests', { params }),
+        api.get('/admin/intelligence/departments', { params: { ...params, limit: 100 } }),
+        api.get('/admin/intelligence/trends', { params }),
+      ])
+      if (sequence !== requestSequence.current) return
+      setData({
+        overview: overview.data,
+        complaints: complaints.data,
+        schemes: schemes.data,
+        requests: requests.data,
+        departmentStats: departmentStats.data,
+        trends: trends.data,
+        insights: null,
+      })
+      setDepartments(current => current.length ? current : departmentStats.data.departments)
+      insightsRequest.then(result => {
+        if (sequence !== requestSequence.current) return
+        if (result.error) {
+          setError('Unable to load advisory insights.')
+          return
+        }
+        setData(current => current ? { ...current, insights: result.data } : current)
+      })
+    } catch (requestError) {
+      if (sequence !== requestSequence.current) return
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to load government intelligence.')
+    } finally {
+      if (sequence === requestSequence.current) setLoading(false)
+    }
+  }, [appliedFilters, token, user?.role])
+
+  useEffect(() => {
+    const timer = setTimeout(loadIntelligence, 0)
+    return () => clearTimeout(timer)
+  }, [loadIntelligence])
+
+  function updateFilter(event) {
+    setFilters(current => ({ ...current, [event.target.name]: event.target.value }))
+  }
+
+  async function exportReport() {
+    setExporting(true)
+    setError('')
+    const params = Object.fromEntries(
+      Object.entries(appliedFilters).filter(([, value]) => value !== '')
+    )
+    try {
+      const response = await api.get('/admin/intelligence/reports', {
+        params,
+        responseType: 'blob',
+      })
+      const url = URL.createObjectURL(response.data)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'civicai-government-intelligence.csv'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 0)
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to export the report.')
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  if (!token || user?.role !== 'admin') {
+    return <div className="content empty-state"><span className="empty-icon"><Icon name="chart" size={28} /></span><h2>Administrator access required</h2><p>Sign in with an administrator account to view cross-department statistics.</p><button className="primary-button" onClick={() => setAuthMode('login')}>Sign in</button></div>
+  }
+
+  return (
+    <div className="content analytics-content government-intelligence-content">
+      <section className="analytics-toolbar">
+        <div><span className="card-kicker">Aggregated operations</span><h2>Government intelligence</h2></div>
+        <div className="intelligence-toolbar-actions">
+          <button className="secondary-button" onClick={exportReport} disabled={exporting || loading}>{exporting ? 'Exporting…' : 'Export CSV'}</button>
+          <button className="secondary-button" onClick={loadIntelligence} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
+        </div>
+      </section>
+
+      <form className="analytics-filters intelligence-filters" onSubmit={event => { event.preventDefault(); setAppliedFilters(filters) }}>
+        <label>From<input type="date" name="date_from" value={filters.date_from} onChange={updateFilter} /></label>
+        <label>To<input type="date" name="date_to" value={filters.date_to} onChange={updateFilter} /></label>
+        <label>Department<select name="department_id" value={filters.department_id} onChange={updateFilter}><option value="">All departments</option>{departments.map(item => <option key={item.department_id} value={item.department_id}>{item.department_name}</option>)}</select></label>
+        <label>Status<select name="status" value={filters.status} onChange={updateFilter}><option value="">All statuses</option><option value="pending">Complaint pending</option><option value="under_review">Complaint under review</option><option value="in_progress">Complaint in progress</option><option value="resolved">Complaint resolved</option><option value="rejected">Complaint rejected</option><option value="SUBMITTED">Submitted</option><option value="UNDER_REVIEW">Under review</option><option value="ADDITIONAL_INFORMATION_REQUIRED">Additional information required</option><option value="RESUBMITTED">Resubmitted</option><option value="IN_PROGRESS">In progress</option><option value="COMPLETED">Completed</option><option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option><option value="closed">Complaint closed</option></select></label>
+        <label>Trend<select name="granularity" value={filters.granularity} onChange={updateFilter}><option value="monthly">Monthly</option><option value="daily">Daily</option></select></label>
+        <button className="primary-button intelligence-apply">Apply filters</button>
+      </form>
+      <p className="intelligence-date-note">Date filters are inclusive UTC calendar dates. Service and scheme trends use submission dates.</p>
+
+      {error && <div className="classification-error" role="alert">{error}</div>}
+      {loading && !data ? <div className="loading">Loading aggregated intelligence…</div> : data && (
+        <>
+          <section className="analytics-summary intelligence-summary">
+            <MetricCard label="Complaints" value={data.overview.complaints} />
+            <MetricCard label="Scheme applications" value={data.overview.scheme_applications} />
+            <MetricCard label="Service requests" value={data.overview.service_requests} />
+            <MetricCard label="Pending workloads" value={data.overview.pending_workload} />
+            <MetricCard label="Overdue requests" value={data.requests.overdue} accent />
+            <MetricCard label={`Avg. processing days (${data.requests.processing_samples})`} value={data.requests.average_processing_days ?? '—'} />
+          </section>
+
+          <section className="analytics-insights">
+            <div className="section-heading"><div><span className="card-kicker">AI advisory</span><h2>Operational insights</h2></div></div>
+            <p className="intelligence-advisory">AI prioritizes only server-verified aggregate facts. Displayed wording and metrics are generated from CivicAI data; no personal records are sent to Gemini. These highlights do not make official decisions.</p>
+            <div className="insight-grid">{!data.insights ? <div className="empty-inline"><p>Preparing advisory highlights…</p></div> : data.insights.insights.length ? data.insights.insights.map((insight, index) => <article className="insight-card" key={insight.id}><span>{String(index + 1).padStart(2, '0')}</span><div><strong>{insight.title}</strong><p>{insight.detail}</p></div></article>) : <div className="empty-inline"><p>No aggregate insights are available for this filter.</p></div>}</div>
+            {data.insights && <small className="intelligence-source">{data.insights.generated_by === 'gemini_priority' ? 'AI-prioritized' : 'Deterministic fallback'} · Advisory statistics only</small>}
+          </section>
+
+          <section className="analytics-grid">
+            <ChartCard title="Frequently reported complaint categories" items={data.complaints.categories} max={Math.max(1, ...data.complaints.categories.map(item => item.count))} />
+            <ChartCard title="Complaint distribution by department" items={data.complaints.departments} max={Math.max(1, ...data.complaints.departments.map(item => item.count))} />
+            <ChartCard title="Complaint status breakdown" items={data.complaints.statuses} max={Math.max(1, ...data.complaints.statuses.map(item => item.count))} />
+            <ChartCard title="Scheme applications by scheme" items={data.schemes.by_scheme} max={Math.max(1, ...data.schemes.by_scheme.map(item => item.count))} />
+            <ChartCard title="Scheme application status" items={data.schemes.statuses} max={Math.max(1, ...data.schemes.statuses.map(item => item.count))} />
+            <ChartCard title="Service requests by department" items={data.requests.by_department} max={Math.max(1, ...data.requests.by_department.map(item => item.count))} />
+            <ChartCard title="Service requests by service" items={data.requests.by_service} max={Math.max(1, ...data.requests.by_service.map(item => item.count))} />
+            <ChartCard title="Service request status" items={data.requests.statuses} max={Math.max(1, ...data.requests.statuses.map(item => item.count))} />
+            <ChartCard title="Document verification status" items={data.schemes.document_statuses} max={Math.max(1, ...data.schemes.document_statuses.map(item => item.count))} />
+          </section>
+
+          <section className="trend-card">
+            <div className="section-heading"><div><span className="card-kicker">{appliedFilters.granularity} intervals</span><h2>Service volume trends</h2></div></div>
+            <TrendSeries title="Complaints" items={data.trends.complaints} />
+            <TrendSeries title="Scheme applications" items={data.trends.scheme_applications} />
+            <TrendSeries title="Service requests" items={data.trends.service_requests} />
+          </section>
+
+          <section className="trend-card">
+            <div className="section-heading"><div><span className="card-kicker">Department performance</span><h2>Workload and completion</h2></div></div>
+            {data.departmentStats.departments.length === 0 ? <div className="empty-inline"><p>No department metrics match the selected filters.</p></div> : (
+              <div className="intelligence-table-wrap"><table className="intelligence-table"><thead><tr><th>Department</th><th>Total workload</th><th>Complaints</th><th>Applications</th><th>Requests</th><th>Pending</th><th>Completed</th><th>Overdue</th><th>Completion</th><th>Avg. days</th></tr></thead><tbody>{data.departmentStats.departments.map(item => <tr key={item.department_id}><th>{item.department_name}</th><td>{item.total_workload}</td><td>{item.complaints}</td><td>{item.scheme_applications}</td><td>{item.service_requests}</td><td>{item.pending_requests}</td><td>{item.completed_requests}</td><td>{item.overdue_requests}</td><td>{item.completion_rate}%</td><td>{item.average_processing_days ?? '—'}</td></tr>)}</tbody></table></div>
+            )}
+          </section>
+
+          <section className="trend-card">
+            <div className="section-heading"><div><span className="card-kicker">{appliedFilters.granularity} intervals</span><h2>Department request performance trends</h2></div></div>
+            {data.departmentStats.performance_trends.length === 0 ? <div className="empty-inline"><p>No matching department trends.</p></div> : (
+              <div className="intelligence-table-wrap"><table className="intelligence-table"><thead><tr><th>Period</th><th>Department</th><th>Submitted</th><th>Completed</th></tr></thead><tbody>{data.departmentStats.performance_trends.map((item, index) => <tr key={`${item.period}-${item.department_id}-${index}`}><th>{item.period}</th><td>{item.department_name}</td><td>{item.submitted}</td><td>{item.completed}</td></tr>)}</tbody></table></div>
+            )}
+          </section>
+
+          <section className="trend-card">
+            <div className="section-heading"><div><span className="card-kicker">Assigned operations</span><h2>Officer workload</h2></div></div>
+            {data.departmentStats.officer_workloads.length === 0 ? <div className="empty-inline"><p>No assigned officer workloads match the selected filters.</p></div> : (
+              <div className="intelligence-table-wrap"><table className="intelligence-table"><thead><tr><th>Officer</th><th>Department</th><th>Complaints</th><th>Applications</th><th>Requests</th><th>Total</th></tr></thead><tbody>{data.departmentStats.officer_workloads.map((item, index) => <tr key={`${item.officer_name}-${index}`}><th>{item.officer_name}</th><td>{item.department_name}</td><td>{item.assigned_complaints}</td><td>{item.scheme_applications}</td><td>{item.service_requests}</td><td>{item.total_workload}</td></tr>)}</tbody></table></div>
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  )
+}
+
+function TrendSeries({ title, items }) {
+  const max = Math.max(1, ...items.map(item => item.count))
+  return (
+    <div className="trend-series">
+      <strong>{title}</strong>
+      {items.length === 0 ? <span className="chart-empty">No matching trends.</span> : <div className="trend-bars">{items.map(item => <div className="trend-column" key={item.period}><div className="trend-value">{item.count}</div><div className="trend-bar" style={{ height: `${Math.max(8, (item.count / max) * 90)}px` }}></div><span>{item.period}</span></div>)}</div>}
     </div>
   )
 }

@@ -11,6 +11,7 @@ from app.routers import (
     complaints,
     database,
     government_services,
+    government_intelligence,
     health,
     notifications,
     schemes,
@@ -111,6 +112,11 @@ app.include_router(
     analytics.router,
     prefix=f"{settings.API_PREFIX}/analytics",
     tags=["Analytics"],
+)
+app.include_router(
+    government_intelligence.router,
+    prefix=f"{settings.API_PREFIX}/admin/intelligence",
+    tags=["Government Intelligence"],
 )
 app.include_router(
     notifications.router,
