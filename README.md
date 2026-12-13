@@ -164,6 +164,23 @@ database-backed `officer` and `admin` accounts.
   complaint titles, descriptions, tracking numbers, user identities, or
   document data.
 
+## Complaint notifications and status history
+
+Complaint submission and officer/admin status changes create in-app
+notifications for the owning citizen. Notification events use a unique
+`event_key` to prevent duplicates. Citizens can list their own notifications,
+read the unread count, and mark individual notifications as read.
+
+- `GET /api/v1/notifications/` lists the signed-in citizen's notifications.
+- `GET /api/v1/notifications/unread-count` returns the unread count.
+- `PATCH /api/v1/notifications/{notification_id}/read` marks an owned notification as read.
+- `GET /api/v1/complaints/{id}/history` provides the existing chronological status timeline.
+- Existing tracking endpoints remain the citizen-facing way to locate authorized complaints.
+
+Apply `backend/migrations/day12_notifications.sql` once to an existing PostgreSQL
+database before deployment. New databases include the notification table through
+`python create_tables.py`.
+
 ## Current status
 
 Day 1 established the local toolchain and project baseline. Day 2 added the FastAPI application, configurable settings, CORS, health-check endpoints, and API documentation. Day 3 added SQLAlchemy models, database sessions, and a database health endpoint. Day 4 adds registration, login, Argon2 password hashing, JWT authentication, and role-based dependencies. Day 5 adds protected grievance submission, tracking, classification recommendations, and status history. Day 6 adds government scheme records, public discovery/search, admin management, and verification status. Day 8 adds a secret-safe Gemini service and an admin-only sample test endpoint. Day 10 adds authenticated AI classification for explicitly synthetic examples with mapped department recommendations and privacy safeguards.

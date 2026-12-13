@@ -81,6 +81,7 @@ function App() {
           <NavButton icon="search" label="Schemes" active={activeView === 'schemes'} onClick={() => setActiveView('schemes')} />
           <NavButton icon="spark" label="AI insights" active={activeView === 'intelligence'} onClick={() => setActiveView('intelligence')} />
           {user && ['officer', 'admin'].includes(user.role) && <NavButton icon="chart" label="Analytics" active={activeView === 'analytics'} onClick={() => setActiveView('analytics')} />}
+          {token && <NavButton icon="bell" label="Notifications" active={activeView === 'notifications'} onClick={() => setActiveView('notifications')} />}
         </nav>
         <div className="sidebar-help">
           <span className="help-icon">?</span>
@@ -93,10 +94,10 @@ function App() {
         <header className="topbar">
           <div>
             <p className="eyebrow">Citizen services portal</p>
-            <h1>{activeView === 'dashboard' ? 'Good morning' : activeView === 'complaints' ? 'Complaints' : activeView === 'schemes' ? 'Government schemes' : activeView === 'analytics' ? 'Administrative Analytics' : 'AI Complaint Intelligence'}</h1>
+            <h1>{activeView === 'dashboard' ? 'Good morning' : activeView === 'complaints' ? 'Complaints' : activeView === 'schemes' ? 'Government schemes' : activeView === 'analytics' ? 'Administrative Analytics' : activeView === 'notifications' ? 'Notifications' : 'AI Complaint Intelligence'}</h1>
           </div>
           <div className="topbar-actions">
-            <button className="icon-button" aria-label="Notifications"><Icon name="bell" /></button>
+            <button className="icon-button" aria-label="Notifications" onClick={() => token ? setActiveView('notifications') : setAuthMode('login')}><Icon name="bell" /></button>
             {user ? (
               <div className="profile">
                 <div className="avatar">{user.name.split(' ').map(part => part[0]).join('').slice(0, 2)}</div>
@@ -114,6 +115,7 @@ function App() {
         {activeView === 'schemes' && <Schemes toast={setToast} />}
         {activeView === 'intelligence' && <ComplaintIntelligence token={token} setAuthMode={setAuthMode} />}
         {activeView === 'analytics' && <AnalyticsDashboard token={token} setAuthMode={setAuthMode} />}
+        {activeView === 'notifications' && <NotificationsView token={token} setAuthMode={setAuthMode} />}
       </main>
 
       {authMode && <AuthModal mode={authMode} setMode={setAuthMode} onClose={() => setAuthMode(null)} onLogin={login} toast={setToast} />}
@@ -430,6 +432,61 @@ function ChartCard({ title, items, max }) {
   )
 }
 
+function NotificationsView({ token, setAuthMode }) {
+  const [notifications, setNotifications] = useState([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  const loadNotifications = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const response = await api.get('/notifications/')
+      setNotifications(response.data)
+    } catch {
+      setError('Unable to load notification history.')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (token) {
+      const timer = setTimeout(() => loadNotifications(), 0)
+      return () => clearTimeout(timer)
+    }
+  }, [token, loadNotifications])
+
+  async function markRead(notification) {
+    if (notification.is_read) return
+    try {
+      await api.patch(`/notifications/${notification.id}/read`)
+      setNotifications(current => current.map(item => item.id === notification.id ? { ...item, is_read: true } : item))
+    } catch {
+      setError('Unable to mark notification as read.')
+    }
+  }
+
+  if (!token) {
+    return <div className="content empty-state"><span className="empty-icon"><Icon name="bell" size={28} /></span><h2>Sign in to view notifications</h2><button className="primary-button" onClick={() => setAuthMode('login')}>Sign in</button></div>
+  }
+
+  return (
+    <div className="content notifications-content">
+      <div className="section-heading"><div><span className="card-kicker">Citizen updates</span><h2>Notification history</h2></div><button className="text-button" onClick={loadNotifications}>Refresh</button></div>
+      {error && <div className="classification-error" role="alert">{error}</div>}
+      {loading ? <div className="loading">Loading notifications…</div> : notifications.length === 0 ? <div className="empty-inline"><Icon name="bell" size={24} /><p>No notifications yet.</p></div> :
+        <div className="notification-list">{notifications.map(notification => (
+          <button className={notification.is_read ? 'notification-card read' : 'notification-card'} key={notification.id} onClick={() => markRead(notification)}>
+            <span className="notification-dot"></span>
+            <div><strong>{notification.title}</strong><p>{notification.message}</p><small>{new Date(notification.created_at).toLocaleString()}</small></div>
+            <span className="notification-state">{notification.is_read ? 'Read' : 'Mark read'}</span>
+          </button>
+        ))}</div>}
+    </div>
+  )
+}
+
 function ComplaintIntelligence({ token, setAuthMode }) {
   const [complaintText, setComplaintText] = useState('')
   const [confirmedSynthetic, setConfirmedSynthetic] = useState(false)
@@ -503,8 +560,22 @@ function ComplaintIntelligence({ token, setAuthMode }) {
 
 function ComplaintCard({ item, onStatusChange }) {
   const [status, setStatus] = useState(item.status)
+  const [history, setHistory] = useState([])
+  const [showTimeline, setShowTimeline] = useState(false)
   const user = JSON.parse(localStorage.getItem('civicai_user') || 'null')
   const canManage = user && ['officer', 'admin'].includes(user.role)
+
+  async function loadHistory() {
+    if (!showTimeline && history.length === 0) {
+      try {
+        const response = await api.get(`/complaints/${item.id}/history`)
+        setHistory(response.data)
+      } catch {
+        setHistory([])
+      }
+    }
+    setShowTimeline(current => !current)
+  }
 
   return (
     <article className="complaint-card">
@@ -516,6 +587,8 @@ function ComplaintCard({ item, onStatusChange }) {
         <span><strong>Department</strong> {item.department?.department_name || item.recommended_department?.department_name || 'To be assigned'}</span>
         <span>{new Date(item.created_at).toLocaleDateString()}</span>
       </div>
+      <button className="text-button timeline-button" onClick={loadHistory}>{showTimeline ? 'Hide timeline' : 'View status timeline'} <Icon name="arrow" size={16} /></button>
+      {showTimeline && <div className="complaint-timeline">{history.length === 0 ? <p>No status history available.</p> : history.map(entry => <div className="timeline-entry" key={entry.id}><span></span><div><strong>{statusLabels[entry.to_status] || entry.to_status}</strong><small>{new Date(entry.created_at).toLocaleString()}</small></div></div>)}</div>}
       {canManage && <div className="status-control"><select value={status} onChange={event => setStatus(event.target.value)}>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><button className="secondary-button" onClick={() => onStatusChange(item.id, status)}>Update</button></div>}
     </article>
   )

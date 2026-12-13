@@ -33,3 +33,6 @@ class User(Base):
     complaint_history: Mapped[list[ComplaintHistory]] = relationship(
         "ComplaintHistory", back_populates="changed_by"
     )
+    notifications: Mapped[list[Notification]] = relationship(
+        "Notification", back_populates="user", cascade="all, delete-orphan"
+    )

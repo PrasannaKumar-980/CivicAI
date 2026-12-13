@@ -14,6 +14,7 @@ from app.schemas.grievance import (
     GrievanceStatusUpdate,
 )
 from app.services.grievance_service import classify_grievance
+from app.services.notification_service import create_status_notification
 
 router = APIRouter()
 
@@ -65,13 +66,21 @@ def submit_complaint(
     )
     db.add(complaint)
     db.flush()
-    db.add(
-        ComplaintHistory(
-            complaint_id=complaint.id,
-            from_status=None,
-            to_status=complaint.status,
-            changed_by_user_id=current_user.id,
-        )
+    history = ComplaintHistory(
+        complaint_id=complaint.id,
+        from_status=None,
+        to_status=complaint.status,
+        changed_by_user_id=current_user.id,
+    )
+    db.add(history)
+    db.flush()
+    create_status_notification(
+        db,
+        complaint_id=complaint.id,
+        citizen_user_id=current_user.id,
+        event_key=f"complaint:{complaint.id}:history:{history.id}:submitted",
+        title="Complaint submitted",
+        message="Your complaint was submitted and is pending review.",
     )
     db.commit()
     db.refresh(complaint)
@@ -138,13 +147,21 @@ def update_complaint_status(
             detail="Complaint already has this status",
         )
 
-    db.add(
-        ComplaintHistory(
-            complaint_id=complaint.id,
-            from_status=complaint.status,
-            to_status=data.status,
-            changed_by_user_id=current_user.id,
-        )
+    history = ComplaintHistory(
+        complaint_id=complaint.id,
+        from_status=complaint.status,
+        to_status=data.status,
+        changed_by_user_id=current_user.id,
+    )
+    db.add(history)
+    db.flush()
+    create_status_notification(
+        db,
+        complaint_id=complaint.id,
+        citizen_user_id=complaint.user_id,
+        event_key=f"complaint:{complaint.id}:history:{history.id}:status",
+        title="Complaint status updated",
+        message=f"Your complaint status changed to {data.status.replace('_', ' ')}.",
     )
     complaint.status = data.status
     complaint.updated_at = datetime.now(timezone.utc)

@@ -1,5 +1,12 @@
 from app.core.database import Base, engine
-from app.models import Complaint, ComplaintHistory, Department, GovernmentScheme, User
+from app.models import (
+    Complaint,
+    ComplaintHistory,
+    Department,
+    GovernmentScheme,
+    Notification,
+    User,
+)
 
 if engine is None:
     raise RuntimeError("Set DATABASE_URL in backend/.env before creating tables.")

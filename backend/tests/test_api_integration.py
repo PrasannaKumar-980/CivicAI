@@ -222,6 +222,43 @@ class BackendApiIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(history.json()[1]["changed_by_user_id"], officer.id)
 
+        notifications = self.client.get(
+            "/api/v1/notifications/",
+            headers=citizen_headers,
+        )
+        self.assertEqual(notifications.status_code, 200)
+        unread = self.client.get(
+            "/api/v1/notifications/unread-count",
+            headers=citizen_headers,
+        )
+        self.assertEqual(unread.status_code, 200)
+        self.assertGreaterEqual(unread.json()["unread_count"], 2)
+        notification_id = notifications.json()[0]["id"]
+        marked = self.client.patch(
+            f"/api/v1/notifications/{notification_id}/read",
+            headers=citizen_headers,
+        )
+        self.assertEqual(marked.status_code, 200)
+        self.assertTrue(marked.json()["is_read"])
+
+        other_notifications = self.client.get(
+            "/api/v1/notifications/",
+            headers=other_headers,
+        )
+        self.assertEqual(other_notifications.status_code, 200)
+        self.assertEqual(other_notifications.json(), [])
+
+        cross_read = self.client.patch(
+            f"/api/v1/notifications/{notification_id}/read",
+            headers=other_headers,
+        )
+        self.assertEqual(cross_read.status_code, 404)
+
+        unauthorized_notifications = self.client.get(
+            "/api/v1/notifications/"
+        )
+        self.assertEqual(unauthorized_notifications.status_code, 401)
+
     def test_public_scheme_search_and_admin_management(self) -> None:
         citizen_headers = self._register("scheme-citizen@example.com")
         _admin, admin_headers = self._role_headers("admin", "admin@example.com")

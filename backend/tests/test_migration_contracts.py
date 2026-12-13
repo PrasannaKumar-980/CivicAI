@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 
 from app.core.database import Base
-from app.models import Complaint, ComplaintHistory, GovernmentScheme
+from app.models import Complaint, ComplaintHistory, GovernmentScheme, Notification
 
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -90,6 +90,29 @@ class MigrationContractTests(unittest.TestCase):
         self.assertIn("create table if not exists complaint_history", day5)
         self.assertIn("create table if not exists government_schemes", day6)
         self.assertIn("create index if not exists", day6)
+
+    def test_day12_migration_matches_notification_model(self) -> None:
+        migration = (
+            BACKEND_ROOT / "migrations" / "day12_notifications.sql"
+        ).read_text(encoding="utf-8")
+        normalized = migration.lower()
+        notification_columns = {
+            column.name
+            for column in Base.metadata.tables["notifications"].columns
+        }
+        required = {
+            "user_id",
+            "complaint_id",
+            "event_key",
+            "title",
+            "message",
+            "is_read",
+            "created_at",
+        }
+        self.assertTrue(required.issubset(notification_columns))
+        self.assertIn("create table if not exists notifications", normalized)
+        self.assertIn("uq_notifications_event_key", normalized)
+        self.assertIn("create unique index", normalized)
 
 
 if __name__ == "__main__":
