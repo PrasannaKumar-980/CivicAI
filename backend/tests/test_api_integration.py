@@ -221,6 +221,11 @@ class BackendApiIntegrationTests(unittest.TestCase):
         officer, officer_headers = self._role_headers(
             "officer", "officer@example.com"
         )
+        with self.session_factory() as db:
+            db_complaint = db.get(Complaint, complaint["id"])
+            self.assertIsNotNone(db_complaint)
+            db_complaint.recommended_department_id = officer.department_id
+            db.commit()
         changed = self.client.patch(
             f"/api/v1/complaints/{complaint['id']}/status",
             headers=officer_headers,

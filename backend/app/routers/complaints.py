@@ -41,22 +41,34 @@ def _workflow_visible_complaint(
     complaint_id: int,
     current_user: User,
 ) -> Complaint:
-    complaint = _visible_complaint(db, complaint_id, current_user)
+    return _visible_complaint(db, complaint_id, current_user)
+
+
+def _ensure_complaint_visible(complaint: Complaint, current_user: User) -> None:
     if (
-        current_user.role == "officer"
-        and complaint.department_id is not None
-        and current_user.department_id != complaint.department_id
+        current_user.role not in {"officer", "admin"}
+        and complaint.user_id != current_user.id
     ):
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Complaint is outside the officer's department",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Complaint not found",
         )
-    if current_user.role == "officer" and current_user.department_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Officer is not assigned to a department",
+    if current_user.role == "officer":
+        if current_user.department_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Officer is not assigned to a department",
+            )
+        complaint_department_id = (
+            complaint.department_id
+            if complaint.department_id is not None
+            else complaint.recommended_department_id
         )
-    return complaint
+        if complaint_department_id != current_user.department_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Complaint is outside the officer's department",
+            )
 
 
 def _complaint_query():
@@ -72,28 +84,12 @@ def _visible_complaint(
     complaint = db.scalar(
         _complaint_query().where(Complaint.id == complaint_id)
     )
-    if complaint is None or (
-        current_user.role not in {"officer", "admin"}
-        and complaint.user_id != current_user.id
-    ):
+    if complaint is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Complaint not found",
         )
-    if (
-        current_user.role == "officer"
-        and complaint.department_id is not None
-        and current_user.department_id != complaint.department_id
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Complaint is outside the officer's department",
-        )
-    if current_user.role == "officer" and current_user.department_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Officer is not assigned to a department",
-        )
+    _ensure_complaint_visible(complaint, current_user)
     return complaint
 
 
@@ -180,23 +176,12 @@ def track_complaint(
     complaint = db.scalar(
         _complaint_query().where(Complaint.tracking_number == tracking_number)
     )
-    if complaint is None or (
-        current_user.role not in {"officer", "admin"}
-        and complaint.user_id != current_user.id
-    ):
+    if complaint is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Complaint not found",
         )
-    if (
-        current_user.role == "officer"
-        and complaint.department_id is not None
-        and current_user.department_id != complaint.department_id
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Complaint is outside the officer's department",
-        )
+    _ensure_complaint_visible(complaint, current_user)
     return complaint
 
 

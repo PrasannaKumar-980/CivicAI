@@ -1,0 +1,10 @@
+.env
+venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+chroma_db/
+documents/
+private_documents/
+.pytest_cache/
+.coverage

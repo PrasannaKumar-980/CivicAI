@@ -9,6 +9,10 @@ from app.models import Complaint, Department, User
 from app.routers.complaints import (
     STATUS_TRANSITIONS,
     assign_complaint,
+    get_complaint,
+    get_complaint_actions,
+    get_complaint_history,
+    track_complaint,
     update_complaint_status,
 )
 from app.schemas.grievance import GrievanceAssignment, GrievanceStatusUpdate
@@ -78,6 +82,9 @@ class OfficerWorkflowTests(unittest.TestCase):
         self.engine.dispose()
 
     def test_assignment_is_department_scoped_and_audited(self) -> None:
+        self.complaint.recommended_department_id = self.department.id
+        self.session.commit()
+
         assigned = assign_complaint(
             self.complaint.id,
             GrievanceAssignment(
@@ -102,6 +109,48 @@ class OfficerWorkflowTests(unittest.TestCase):
                 self.officer,
             )
         self.assertEqual(wrong_department.exception.status_code, 403)
+
+    def test_unassigned_complaints_are_visible_only_to_recommended_department(self) -> None:
+        self.complaint.recommended_department_id = self.department.id
+        self.session.commit()
+
+        self.assertEqual(
+            get_complaint(self.complaint.id, self.session, self.officer).id,
+            self.complaint.id,
+        )
+        with self.assertRaises(HTTPException) as other_department_detail:
+            get_complaint(
+                self.complaint.id, self.session, self.other_officer
+            )
+        self.assertEqual(other_department_detail.exception.status_code, 403)
+        with self.assertRaises(HTTPException) as other_department_tracking:
+            track_complaint(
+                self.complaint.tracking_number,
+                self.session,
+                self.other_officer,
+            )
+        self.assertEqual(other_department_tracking.exception.status_code, 403)
+
+        with self.assertRaises(HTTPException) as other_department_history:
+            get_complaint_history(
+                self.complaint.id, self.session, self.other_officer
+            )
+        self.assertEqual(other_department_history.exception.status_code, 403)
+
+        with self.assertRaises(HTTPException) as other_department_actions:
+            get_complaint_actions(
+                self.complaint.id, self.session, self.other_officer
+            )
+        self.assertEqual(other_department_actions.exception.status_code, 403)
+
+        with self.assertRaises(HTTPException) as other_department_workflow:
+            update_complaint_status(
+                self.complaint.id,
+                GrievanceStatusUpdate(status="under_review"),
+                self.session,
+                self.other_officer,
+            )
+        self.assertEqual(other_department_workflow.exception.status_code, 403)
 
     def test_invalid_officer_assignment_is_rejected(self) -> None:
         with self.assertRaises(HTTPException) as invalid:
