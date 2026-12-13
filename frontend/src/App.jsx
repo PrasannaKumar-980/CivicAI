@@ -80,6 +80,7 @@ function App() {
           <NavButton icon="file" label="My complaints" active={activeView === 'complaints'} onClick={() => setActiveView('complaints')} />
           <NavButton icon="search" label="Schemes" active={activeView === 'schemes'} onClick={() => setActiveView('schemes')} />
           <NavButton icon="spark" label="AI insights" active={activeView === 'intelligence'} onClick={() => setActiveView('intelligence')} />
+          <NavButton icon="spark" label="Assistant" active={activeView === 'assistant'} onClick={() => setActiveView('assistant')} />
           {user && ['officer', 'admin'].includes(user.role) && <NavButton icon="chart" label="Analytics" active={activeView === 'analytics'} onClick={() => setActiveView('analytics')} />}
           {token && <NavButton icon="bell" label="Notifications" active={activeView === 'notifications'} onClick={() => setActiveView('notifications')} />}
         </nav>
@@ -94,7 +95,7 @@ function App() {
         <header className="topbar">
           <div>
             <p className="eyebrow">Citizen services portal</p>
-            <h1>{activeView === 'dashboard' ? 'Good morning' : activeView === 'complaints' ? 'Complaints' : activeView === 'schemes' ? 'Government schemes' : activeView === 'analytics' ? 'Administrative Analytics' : activeView === 'notifications' ? 'Notifications' : 'AI Complaint Intelligence'}</h1>
+            <h1>{activeView === 'dashboard' ? 'Good morning' : activeView === 'complaints' ? 'Complaints' : activeView === 'schemes' ? 'Government schemes' : activeView === 'assistant' ? 'Citizen assistant' : activeView === 'analytics' ? 'Administrative Analytics' : activeView === 'notifications' ? 'Notifications' : 'AI Complaint Intelligence'}</h1>
           </div>
           <div className="topbar-actions">
             <button className="icon-button" aria-label="Notifications" onClick={() => token ? setActiveView('notifications') : setAuthMode('login')}><Icon name="bell" /></button>
@@ -114,6 +115,7 @@ function App() {
         {activeView === 'complaints' && <Complaints token={token} setAuthMode={setAuthMode} toast={setToast} />}
         {activeView === 'schemes' && <Schemes toast={setToast} />}
         {activeView === 'intelligence' && <ComplaintIntelligence token={token} setAuthMode={setAuthMode} />}
+        {activeView === 'assistant' && <CitizenAssistant token={token} setAuthMode={setAuthMode} />}
         {activeView === 'analytics' && <AnalyticsDashboard token={token} setAuthMode={setAuthMode} />}
         {activeView === 'notifications' && <NotificationsView token={token} setAuthMode={setAuthMode} />}
       </main>
@@ -558,6 +560,65 @@ function ComplaintIntelligence({ token, setAuthMode }) {
           <p className="advisory-note">Recommendation only. An authorized public service official must review and make any official decision.</p>
         </section>
       )}
+    </div>
+  )
+}
+
+function CitizenAssistant({ token, setAuthMode }) {
+  const [question, setQuestion] = useState('')
+  const [messages, setMessages] = useState([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  async function ask(event) {
+    event.preventDefault()
+    const submittedQuestion = question.trim()
+    if (!submittedQuestion || loading) return
+    setLoading(true)
+    setError('')
+    setQuestion('')
+    setMessages(current => [...current, { role: 'citizen', text: submittedQuestion }])
+    try {
+      const response = await api.post('/ai/assistant', { question: submittedQuestion })
+      setMessages(current => [...current, { role: 'assistant', ...response.data }])
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'The assistant is unavailable. Please try again.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (!token) {
+    return <div className="content empty-state"><span className="empty-icon"><Icon name="spark" size={28} /></span><h2>Sign in to use the citizen assistant</h2><p>The assistant can help with public scheme information and CivicAI service guidance.</p><button className="primary-button" onClick={() => setAuthMode('login')}>Sign in</button></div>
+  }
+
+  return (
+    <div className="content assistant-content">
+      <section className="intelligence-notice">
+        <span className="action-icon"><Icon name="spark" size={22} /></span>
+        <div><strong>Approved information only</strong><p>Answers use active CivicAI scheme records and service guidance. Do not enter personal information, complaint descriptions, or tracking numbers. Conversations are not saved.</p></div>
+      </section>
+      <section className="assistant-panel" aria-label="Citizen assistant">
+        <div className="section-heading"><div><span className="card-kicker">CivicAI guide</span><h2>How can I help?</h2></div><button className="text-button" onClick={() => { setMessages([]); setError('') }} disabled={loading}>New chat</button></div>
+        <div className="assistant-messages" aria-live="polite">
+          {messages.length === 0 && <p className="assistant-empty">Ask about listed schemes, application instructions, complaint registration or tracking, or department assignment.</p>}
+          {messages.map((message, index) => (
+            <article className={`assistant-message ${message.role}`} key={`${index}-${message.role}`}>
+              <p>{message.text || message.answer}</p>
+              {message.sources?.length > 0 && <ul className="assistant-sources">{message.sources.map(source => <li key={`${source.title}-${source.url || ''}`}>{source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.title} (official source)</a> : source.title}</li>)}</ul>}
+              {message.disclaimer && <small>{message.disclaimer}</small>}
+            </article>
+          ))}
+          {loading && <p className="loading" role="status">Finding approved information…</p>}
+        </div>
+        {error && <div className="classification-error" role="alert">{error}</div>}
+        <form className="assistant-form" onSubmit={ask}>
+          <label htmlFor="assistant-question">Your question</label>
+          <textarea id="assistant-question" value={question} onChange={event => setQuestion(event.target.value)} maxLength="500" rows="3" placeholder="For example: How do I track a complaint?" required />
+          <button className="primary-button" type="submit" disabled={loading || question.trim().length < 3}><Icon name="arrow" size={17} />{loading ? 'Thinking…' : 'Ask assistant'}</button>
+        </form>
+      </section>
     </div>
   )
 }

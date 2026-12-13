@@ -1,8 +1,8 @@
-import logging
-
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.database import get_db
 from app.models import User
 from app.routers.users import get_current_user, require_roles
 from app.schemas.ai import (
@@ -10,6 +10,11 @@ from app.schemas.ai import (
     ComplaintClassificationResponse,
     GeminiSampleResponse,
     GeminiStatusResponse,
+)
+from app.schemas.assistant import AssistantRequest, AssistantResponse
+from app.services.citizen_assistant import (
+    answer_citizen_question,
+    assistant_rate_limiter,
 )
 from app.services.complaint_intelligence import classify_synthetic_complaint
 from app.services.gemini_service import (
@@ -20,7 +25,6 @@ from app.services.gemini_service import (
     gemini_service,
 )
 
-logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _SAFE_SAMPLE_PROMPT = (
@@ -97,3 +101,17 @@ def classify_complaint(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Gemini request failed.",
         ) from exc
+
+
+@router.post("/assistant", response_model=AssistantResponse)
+def ask_citizen_assistant(
+    request: AssistantRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> AssistantResponse:
+    if not assistant_rate_limiter.allow(current_user.id):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Assistant request limit reached. Please try again shortly.",
+        )
+    return answer_citizen_question(db, request.question)

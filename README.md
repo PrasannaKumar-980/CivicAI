@@ -154,6 +154,7 @@ returned by API responses or application logs.
 - `GET /api/v1/ai/status` reports configuration and model name without making a network request.
 - `POST /api/v1/ai/test` is admin-only and sends one fixed, non-sensitive sample prompt to Gemini.
 - `POST /api/v1/ai/classify-complaint` requires authentication and accepts only a synthetic example with `is_synthetic: true`. It returns a controlled category, a department from the configured mapping, priority, summary, recommendation, confidence, and processing status.
+- `POST /api/v1/ai/assistant` requires authentication and answers questions using active scheme records and fixed CivicAI service guidance. It returns citations to the matching approved sources.
 
 Gemini requests use `store=false`, bounded output, and a configured timeout.
 The complaint-classification endpoint rejects requests without an explicit
@@ -167,6 +168,30 @@ one retry; malformed model output produces a marked safe fallback. Tests mock
 Gemini responses and do not make real API calls. Any future processing of real
 citizen content requires explicit consent and additional data-minimization
 controls.
+
+## Citizen assistant
+
+The assistant retrieves only active government scheme records and a fixed set
+of CivicAI service instructions. It does not retrieve complaint records, account
+profiles, conversation history, or application state. Names, contact details,
+addresses, and complaint tracking numbers are screened before any request can
+reach Gemini. This is pattern-based screening and cannot detect every possible
+sensitive detail. User questions are not persisted by the application, and
+application logs do not include question text.
+
+The question is used locally for retrieval and is not sent to Gemini. Gemini
+receives only a bounded set of retrieved public sources. Its response must be
+valid JSON and cite source IDs from that set; invalid output,
+unsupported source references, provider errors, or claims of guaranteed
+eligibility/submission produce an extractive response from the approved
+sources. The response is guidance, not an eligibility decision or proof that
+an application was filed. Complaint tracking must be done through the signed-in
+citizen's My Complaints view; tracking numbers must not be entered into the
+assistant.
+
+The endpoint applies a per-user in-memory limit of 20 requests per minute per
+backend process. Deployments with multiple workers or replicas should enforce
+the same limit at a shared gateway or distributed rate limiter.
 
 ## Officer complaint workflow
 
