@@ -358,6 +358,112 @@ class BackendApiIntegrationTests(unittest.TestCase):
         self.assertEqual(timed_out.status_code, 504)
         self.assertNotIn("private prompt", timed_out.text)
 
+    def test_synthetic_complaint_classification_is_authenticated_and_private(self) -> None:
+        headers = self._register("classification-citizen@example.com")
+        payload = {
+            "complaint_text": "A fictional neighborhood has no running water.",
+            "is_synthetic": True,
+        }
+        model_json = (
+            '{"category":"Water Supply","priority":"MEDIUM",'
+            '"summary":"This includes unsupported model wording.",'
+            '"confidence":0.88}'
+        )
+
+        with patch(
+            "app.services.complaint_intelligence.gemini_service.generate_text",
+            return_value=model_json,
+        ) as generate_text:
+            response = self.client.post(
+                "/api/v1/ai/classify-complaint",
+                headers=headers,
+                json=payload,
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertEqual(result["category"], "Water Supply")
+        self.assertEqual(
+            result["recommended_department"], "Water Resources Department"
+        )
+        self.assertEqual(result["priority"], "MEDIUM")
+        self.assertEqual(result["processing_status"], "model")
+        self.assertEqual(result["confidence"], 0.88)
+        self.assertEqual(result["summary"], payload["complaint_text"])
+        self.assertNotIn("access_token", response.text)
+        prompt = generate_text.call_args.args[0]
+        self.assertIn(payload["complaint_text"], prompt)
+        self.assertNotIn("classification-citizen@example.com", prompt)
+
+        unauthorized = self.client.post(
+            "/api/v1/ai/classify-complaint",
+            json=payload,
+        )
+        self.assertEqual(unauthorized.status_code, 401)
+
+        with patch(
+            "app.services.complaint_intelligence.gemini_service.generate_text"
+        ) as generate_text:
+            missing_indicator = self.client.post(
+                "/api/v1/ai/classify-complaint",
+                headers=headers,
+                json={"complaint_text": payload["complaint_text"]},
+            )
+            false_indicator = self.client.post(
+                "/api/v1/ai/classify-complaint",
+                headers=headers,
+                json={**payload, "is_synthetic": False},
+            )
+            sensitive_text = self.client.post(
+                "/api/v1/ai/classify-complaint",
+                headers=headers,
+                json={
+                    **payload,
+                    "complaint_text": "Fictional leak; contact citizen@example.test",
+                },
+            )
+        self.assertEqual(missing_indicator.status_code, 422)
+        self.assertEqual(false_indicator.status_code, 422)
+        self.assertEqual(sensitive_text.status_code, 422)
+        generate_text.assert_not_called()
+
+        with patch(
+            "app.services.complaint_intelligence.gemini_service.generate_text",
+            return_value='{"category":"Unknown","priority":"URGENT"}',
+        ):
+            malformed = self.client.post(
+                "/api/v1/ai/classify-complaint",
+                headers=headers,
+                json=payload,
+            )
+        self.assertEqual(malformed.status_code, 200)
+        self.assertEqual(malformed.json()["processing_status"], "fallback")
+        self.assertEqual(malformed.json()["category"], "Other")
+        self.assertEqual(malformed.json()["priority"], "MEDIUM")
+
+        with patch(
+            "app.services.complaint_intelligence.settings.AI_CATEGORY_DEPARTMENT_MAPPING",
+            {},
+        ):
+            invalid_mapping = self.client.post(
+                "/api/v1/ai/classify-complaint",
+                headers=headers,
+                json=payload,
+            )
+        self.assertEqual(invalid_mapping.status_code, 503)
+        self.assertNotIn("Department mapping", invalid_mapping.text)
+
+        with patch(
+            "app.services.complaint_intelligence.gemini_service.generate_text",
+            side_effect=GeminiTimeoutError("private synthetic prompt"),
+        ):
+            timeout = self.client.post(
+                "/api/v1/ai/classify-complaint",
+                headers=headers,
+                json=payload,
+            )
+        self.assertEqual(timeout.status_code, 504)
+        self.assertNotIn("private synthetic prompt", timeout.text)
+
 
 if __name__ == "__main__":
     unittest.main()

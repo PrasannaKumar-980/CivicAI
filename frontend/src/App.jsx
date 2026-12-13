@@ -1,121 +1,480 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useCallback, useEffect, useState } from 'react'
+import axios from 'axios'
 import './App.css'
 
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1'
+
+const api = axios.create({ baseURL: API_URL })
+
+function Icon({ name, size = 20 }) {
+  const paths = {
+    grid: <><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></>,
+    file: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></>,
+    search: <><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></>,
+    user: <><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></>,
+    bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></>,
+    plus: <><path d="M12 5v14M5 12h14"/></>,
+    arrow: <><path d="M5 12h14M13 6l6 6-6 6"/></>,
+    pin: <><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0z"/><circle cx="12" cy="10" r="2"/></>,
+    spark: <><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/><path d="m19 14 1 2.5 2.5 1-2.5 1L19 21l-1-2.5-2.5-1 2.5-1L19 14z"/></>,
+  }
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
+}
+
+const statusLabels = {
+  pending: 'Pending',
+  under_review: 'Under review',
+  in_progress: 'In progress',
+  resolved: 'Resolved',
+  rejected: 'Rejected',
+  closed: 'Closed',
+}
+
 function App() {
-  const [count, setCount] = useState(0)
+  const [token, setToken] = useState(() => localStorage.getItem('civicai_token'))
+  const [user, setUser] = useState(() => {
+    const saved = localStorage.getItem('civicai_user')
+    return saved ? JSON.parse(saved) : null
+  })
+  const [activeView, setActiveView] = useState('dashboard')
+  const [authMode, setAuthMode] = useState(null)
+  const [toast, setToast] = useState('')
+
+  useEffect(() => {
+    api.defaults.headers.common.Authorization = token ? `Bearer ${token}` : undefined
+  }, [token])
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = setTimeout(() => setToast(''), 3500)
+    return () => clearTimeout(timer)
+  }, [toast])
+
+  function login(data) {
+    setToken(data.access_token)
+    setUser(data.user)
+    localStorage.setItem('civicai_token', data.access_token)
+    localStorage.setItem('civicai_user', JSON.stringify(data.user))
+    setAuthMode(null)
+    setToast(`Welcome back, ${data.user.name}`)
+  }
+
+  function logout() {
+    setToken(null)
+    setUser(null)
+    localStorage.removeItem('civicai_token')
+    localStorage.removeItem('civicai_user')
+    setActiveView('dashboard')
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
+    <div className="app-shell">
+      <aside className="sidebar">
+        <button className="brand" onClick={() => setActiveView('dashboard')} aria-label="CivicAI home">
+          <span className="brand-mark"><span>C</span></span>
+          <span>Civic<span>AI</span></span>
         </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
+        <nav className="nav-list" aria-label="Main navigation">
+          <NavButton icon="grid" label="Overview" active={activeView === 'dashboard'} onClick={() => setActiveView('dashboard')} />
+          <NavButton icon="file" label="My complaints" active={activeView === 'complaints'} onClick={() => setActiveView('complaints')} />
+          <NavButton icon="search" label="Schemes" active={activeView === 'schemes'} onClick={() => setActiveView('schemes')} />
+          <NavButton icon="spark" label="AI insights" active={activeView === 'intelligence'} onClick={() => setActiveView('intelligence')} />
+        </nav>
+        <div className="sidebar-help">
+          <span className="help-icon">?</span>
+          <div><strong>Need help?</strong><small>Citizen support</small></div>
+          <button aria-label="Open help">→</button>
         </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar">
+          <div>
+            <p className="eyebrow">Citizen services portal</p>
+            <h1>{activeView === 'dashboard' ? 'Good morning' : activeView === 'complaints' ? 'Complaints' : activeView === 'schemes' ? 'Government schemes' : 'AI Complaint Intelligence'}</h1>
+          </div>
+          <div className="topbar-actions">
+            <button className="icon-button" aria-label="Notifications"><Icon name="bell" /></button>
+            {user ? (
+              <div className="profile">
+                <div className="avatar">{user.name.split(' ').map(part => part[0]).join('').slice(0, 2)}</div>
+                <div><strong>{user.name}</strong><small>{user.role}</small></div>
+                <button onClick={logout} className="logout-button">Log out</button>
+              </div>
+            ) : (
+              <button className="primary-button" onClick={() => setAuthMode('login')}>Sign in</button>
+            )}
+          </div>
+        </header>
+
+        {activeView === 'dashboard' && <Dashboard user={user} setView={setActiveView} setAuthMode={setAuthMode} />}
+        {activeView === 'complaints' && <Complaints token={token} setAuthMode={setAuthMode} toast={setToast} />}
+        {activeView === 'schemes' && <Schemes toast={setToast} />}
+        {activeView === 'intelligence' && <ComplaintIntelligence token={token} setAuthMode={setAuthMode} />}
+      </main>
+
+      {authMode && <AuthModal mode={authMode} setMode={setAuthMode} onClose={() => setAuthMode(null)} onLogin={login} toast={setToast} />}
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  )
+}
+
+function NavButton({ icon, label, active, onClick }) {
+  return <button className={active ? 'nav-item active' : 'nav-item'} onClick={onClick}><Icon name={icon} /><span>{label}</span></button>
+}
+
+function Dashboard({ user, setView, setAuthMode }) {
+  return (
+    <div className="content dashboard">
+      <section className="welcome-card">
+        <div>
+          <span className="card-kicker">CivicAI services</span>
+          <h2>How can we help you today?</h2>
+          <p>Report a civic issue or discover a government scheme that can support you.</p>
+          <div className="welcome-actions">
+            <button className="primary-button" onClick={() => user ? setView('complaints') : setAuthMode('login')}>
+              <Icon name="plus" size={18} /> Report a complaint
+            </button>
+            <button className="secondary-button" onClick={() => setView('schemes')}>Explore schemes <Icon name="arrow" size={17} /></button>
+          </div>
+        </div>
+        <div className="city-illustration" aria-hidden="true">
+          <div className="sun"></div><div className="cloud cloud-one"></div><div className="cloud cloud-two"></div>
+          <div className="building building-one"><i></i><i></i><i></i></div>
+          <div className="building building-two"><i></i><i></i></div>
+          <div className="tree tree-one"></div><div className="tree tree-two"></div>
         </div>
       </section>
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+      <section>
+        <div className="section-heading"><div><span className="card-kicker">Quick actions</span><h2>What would you like to do?</h2></div></div>
+        <div className="action-grid">
+          <ActionCard icon="file" title="Register a complaint" text="Report roads, sanitation, water, or other civic issues." onClick={() => user ? setView('complaints') : setAuthMode('login')} />
+          <ActionCard icon="search" title="Find schemes" text="Search verified public schemes and eligibility criteria." onClick={() => setView('schemes')} />
+          <ActionCard icon="pin" title="Track progress" text="Track a complaint using its unique tracking number." onClick={() => setView('complaints')} />
+          <ActionCard icon="spark" title="AI complaint intelligence" text="Try classification with a fictional, non-sensitive example." onClick={() => setView('intelligence')} />
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function ActionCard({ icon, title, text, onClick }) {
+  return (
+    <button className="action-card" onClick={onClick}>
+      <span className="action-icon"><Icon name={icon} size={22} /></span>
+      <div><h3>{title}</h3><p>{text}</p></div>
+      <span className="card-arrow"><Icon name="arrow" size={17} /></span>
+    </button>
+  )
+}
+
+function AuthModal({ mode, setMode, onClose, onLogin, toast }) {
+  const [form, setForm] = useState({ name: '', email: '', password: '' })
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  function update(event) {
+    setForm({ ...form, [event.target.name]: event.target.value })
+  }
+
+  async function submit(event) {
+    event.preventDefault()
+    setLoading(true)
+    setError('')
+    try {
+      if (mode === 'register') {
+        await api.post('/auth/register', { name: form.name, email: form.email, password: form.password })
+        toast('Account created. Please sign in.')
+        setMode('login')
+        setForm({ ...form, password: '' })
+      } else {
+        const response = await api.post('/auth/login', { email: form.email, password: form.password })
+        onLogin(response.data)
+      }
+    } catch (err) {
+      const detail = err.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Please check your details and try again.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <form className="auth-modal" onSubmit={submit}>
+        <button type="button" className="modal-close" onClick={onClose}>×</button>
+        <div className="auth-logo"><span>C</span></div>
+        <h2>{mode === 'register' ? 'Create your account' : 'Welcome back'}</h2>
+        <p>{mode === 'register' ? 'Join CivicAI to report and track civic issues.' : 'Sign in to access your citizen services.'}</p>
+        {mode === 'register' && <label>Full name<input name="name" value={form.name} onChange={update} minLength="2" required /></label>}
+        <label>Email address<input name="email" type="email" value={form.email} onChange={update} required /></label>
+        <label>Password<input name="password" type="password" value={form.password} onChange={update} minLength={mode === 'register' ? 8 : 1} required /></label>
+        {error && <div className="form-error">{error}</div>}
+        <button className="primary-button auth-submit" disabled={loading}>{loading ? 'Please wait…' : mode === 'register' ? 'Create account' : 'Sign in'}</button>
+        <button type="button" className="text-button" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
+          {mode === 'login' ? 'New to CivicAI? Create an account' : 'Already have an account? Sign in'}
+        </button>
+      </form>
+    </div>
+  )
+}
+
+function Complaints({ token, setAuthMode, toast }) {
+  const [complaints, setComplaints] = useState([])
+  const [loading, setLoading] = useState(false)
+  const [showForm, setShowForm] = useState(false)
+  const [form, setForm] = useState({ title: '', description: '' })
+  const [tracking, setTracking] = useState('')
+
+  const loadComplaints = useCallback(async () => {
+    setLoading(true)
+    try {
+      const response = await api.get('/complaints/')
+      setComplaints(response.data)
+    } catch {
+      toast('Unable to load complaints.')
+    } finally {
+      setLoading(false)
+    }
+  }, [toast])
+
+  useEffect(() => {
+    if (token) {
+      const timer = setTimeout(() => loadComplaints(), 0)
+      return () => clearTimeout(timer)
+    }
+  }, [token, loadComplaints])
+
+  async function submit(event) {
+    event.preventDefault()
+    try {
+      await api.post('/complaints/', form)
+      setForm({ title: '', description: '' })
+      setShowForm(false)
+      toast('Complaint submitted successfully.')
+      await loadComplaints()
+    } catch (err) {
+      toast(err.response?.data?.detail?.[0]?.msg || 'Could not submit complaint.')
+    }
+  }
+
+  async function trackComplaint(event) {
+    event.preventDefault()
+    if (!tracking.trim()) return
+    try {
+      const response = await api.get(`/complaints/track/${encodeURIComponent(tracking.trim())}`)
+      setComplaints([response.data])
+      toast(`Found complaint ${response.data.tracking_number}`)
+    } catch {
+      toast('No complaint found with that tracking number.')
+    }
+  }
+
+  async function updateStatus(id, status) {
+    try {
+      await api.patch(`/complaints/${id}/status`, { status })
+      toast('Complaint status updated.')
+      await loadComplaints()
+    } catch (err) {
+      toast(err.response?.data?.detail || 'Could not update status.')
+    }
+  }
+
+  if (!token) {
+    return <div className="content empty-state"><span className="empty-icon"><Icon name="file" size={28} /></span><h2>Sign in to manage complaints</h2><p>Submit, view, and track civic issues securely.</p><button className="primary-button" onClick={() => setAuthMode('login')}>Sign in</button></div>
+  }
+
+  return (
+    <div className="content">
+      <div className="complaint-toolbar">
+        <form className="search-track" onSubmit={trackComplaint}>
+          <Icon name="search" size={18} />
+          <input value={tracking} onChange={event => setTracking(event.target.value)} placeholder="Track by complaint number" />
+          <button type="submit">Track</button>
+        </form>
+        <button className="primary-button" onClick={() => setShowForm(!showForm)}><Icon name="plus" size={18} /> New complaint</button>
+      </div>
+
+      {showForm && (
+        <form className="complaint-form" onSubmit={submit}>
+          <div className="form-heading"><div><span className="card-kicker">New report</span><h2>Describe the civic issue</h2></div><button type="button" className="modal-close static" onClick={() => setShowForm(false)}>×</button></div>
+          <label>Title<input value={form.title} onChange={event => setForm({ ...form, title: event.target.value })} minLength="5" maxLength="200" placeholder="e.g. Water leakage near market road" required /></label>
+          <label>Description<textarea value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} minLength="10" maxLength="10000" placeholder="Describe the location, issue, and urgency…" required /></label>
+          <div className="form-actions"><button type="button" className="secondary-button" onClick={() => setShowForm(false)}>Cancel</button><button className="primary-button">Submit complaint</button></div>
+        </form>
+      )}
+
+      <section className="complaints-section">
+        <div className="section-heading"><div><span className="card-kicker">Recent activity</span><h2>Your complaints</h2></div><button className="text-button" onClick={loadComplaints}>Refresh</button></div>
+        {loading ? <div className="loading">Loading complaints…</div> : complaints.length === 0 ? <div className="empty-inline"><Icon name="file" size={24} /><p>No complaints found.</p></div> :
+          <div className="complaint-list">{complaints.map(item => <ComplaintCard key={item.id} item={item} onStatusChange={updateStatus} />)}</div>}
+      </section>
+    </div>
+  )
+}
+
+function ComplaintIntelligence({ token, setAuthMode }) {
+  const [complaintText, setComplaintText] = useState('')
+  const [confirmedSynthetic, setConfirmedSynthetic] = useState(false)
+  const [result, setResult] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  async function classify(event) {
+    event.preventDefault()
+    setLoading(true)
+    setError('')
+    setResult(null)
+    try {
+      const response = await api.post('/ai/classify-complaint', {
+        complaint_text: complaintText.trim(),
+        is_synthetic: confirmedSynthetic,
+      })
+      setResult(response.data)
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Classification failed. Please try again.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (!token) {
+    return <div className="content empty-state"><span className="empty-icon"><Icon name="spark" size={28} /></span><h2>Sign in to use AI intelligence</h2><p>Only authenticated users can classify synthetic examples.</p><button className="primary-button" onClick={() => setAuthMode('login')}>Sign in</button></div>
+  }
+
+  return (
+    <div className="content intelligence-content">
+      <section className="intelligence-notice">
+        <span className="action-icon"><Icon name="spark" size={22} /></span>
+        <div><strong>Synthetic examples only</strong><p>Do not enter real complaints, names, contact details, addresses, tracking numbers, or documents. AI output is advisory and is not an official decision.</p></div>
+      </section>
+      <form className="intelligence-form" onSubmit={classify}>
+        <div className="section-heading intelligence-heading"><div><span className="card-kicker">AI-assisted triage</span><h2>Classify a fictional civic issue</h2></div></div>
+        <label htmlFor="synthetic-complaint">Synthetic complaint description</label>
+        <textarea
+          id="synthetic-complaint"
+          value={complaintText}
+          onChange={event => setComplaintText(event.target.value)}
+          minLength="10"
+          maxLength="1000"
+          placeholder="Example: A fictional neighborhood has had no running water for two days."
+          required
+        />
+        <label className="synthetic-confirmation"><input type="checkbox" checked={confirmedSynthetic} onChange={event => setConfirmedSynthetic(event.target.checked)} required /><span>I confirm this example is fictional and contains no personal or identifying information.</span></label>
+        <button className="primary-button" disabled={loading || !confirmedSynthetic}><Icon name="spark" size={18} />{loading ? 'Classifying…' : 'Classify example'}</button>
+        {error && <div className="classification-error" role="alert">{error}</div>}
+      </form>
+
+      {result && (
+        <section className="classification-result" aria-live="polite">
+          <div className="result-title"><div><span className="card-kicker">Recommendation</span><h2>Classification result</h2></div><span className={`result-state ${result.processing_status}`}>{result.processing_status === 'model' ? 'AI-assisted' : 'Safe fallback'}</span></div>
+          <div className="result-grid">
+            <div className="result-field"><span>Category</span><strong>{result.category}</strong></div>
+            <div className="result-field"><span>Recommended department</span><strong>{result.recommended_department}</strong></div>
+            <div className="result-field"><span>Priority</span><strong className={`priority-value ${result.priority.toLowerCase()}`}>{result.priority}</strong></div>
+            <div className="result-field"><span>Confidence</span><strong>{Math.round(result.confidence * 100)}%</strong></div>
+          </div>
+          <div className="result-copy"><h3>Summary</h3><p>{result.summary}</p></div>
+          <div className="result-copy"><h3>Recommended action</h3><p>{result.recommended_action}</p></div>
+          <p className="advisory-note">Recommendation only. An authorized public service official must review and make any official decision.</p>
+        </section>
+      )}
+    </div>
+  )
+}
+
+function ComplaintCard({ item, onStatusChange }) {
+  const [status, setStatus] = useState(item.status)
+  const user = JSON.parse(localStorage.getItem('civicai_user') || 'null')
+  const canManage = user && ['officer', 'admin'].includes(user.role)
+
+  return (
+    <article className="complaint-card">
+      <div className="complaint-status-line"><span className={`status-badge ${item.status}`}>{statusLabels[item.status] || item.status}</span><span className="tracking-number">{item.tracking_number}</span></div>
+      <h3>{item.title}</h3>
+      <p>{item.description}</p>
+      <div className="complaint-meta">
+        <span><strong>Priority</strong> {item.priority}</span>
+        <span><strong>Department</strong> {item.department?.department_name || item.recommended_department?.department_name || 'To be assigned'}</span>
+        <span>{new Date(item.created_at).toLocaleDateString()}</span>
+      </div>
+      {canManage && <div className="status-control"><select value={status} onChange={event => setStatus(event.target.value)}>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><button className="secondary-button" onClick={() => onStatusChange(item.id, status)}>Update</button></div>}
+    </article>
+  )
+}
+
+function Schemes({ toast }) {
+  const [schemes, setSchemes] = useState([])
+  const [query, setQuery] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [selected, setSelected] = useState(null)
+
+  const loadSchemes = useCallback(async (searchQuery = '') => {
+    setLoading(true)
+    try {
+      const response = await api.get(searchQuery.trim() ? '/schemes/search' : '/schemes/', {
+        params: searchQuery.trim() ? { q: searchQuery.trim() } : {},
+      })
+      setSchemes(response.data)
+    } catch {
+      toast('Unable to load schemes.')
+    } finally {
+      setLoading(false)
+    }
+  }, [toast])
+
+  const searchSchemes = useCallback(async (event) => {
+    if (event) event.preventDefault()
+    await loadSchemes(query)
+  }, [loadSchemes, query])
+
+  useEffect(() => {
+    const timer = setTimeout(() => loadSchemes(), 0)
+    return () => clearTimeout(timer)
+  }, [loadSchemes])
+
+  return (
+    <div className="content">
+      <form className="scheme-search" onSubmit={searchSchemes}>
+        <Icon name="search" size={20} />
+        <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search schemes by name or category" />
+        <button className="primary-button" type="submit">Search</button>
+      </form>
+      <div className="section-heading scheme-heading"><div><span className="card-kicker">Available services</span><h2>Government schemes</h2></div><span className="result-count">{schemes.length} results</span></div>
+      {loading ? <div className="loading">Loading schemes…</div> : schemes.length === 0 ? <div className="empty-inline"><p>No schemes matched your search.</p></div> :
+        <div className="scheme-grid">{schemes.map(scheme => <SchemeCard key={scheme.id} scheme={scheme} onOpen={() => setSelected(scheme)} />)}</div>}
+      {selected && <SchemeModal scheme={selected} onClose={() => setSelected(null)} />}
+    </div>
+  )
+}
+
+function SchemeCard({ scheme, onOpen }) {
+  return (
+    <article className="scheme-card">
+      <div className="scheme-card-top"><span className="category-badge">{scheme.category}</span><span className={`verification ${scheme.verification_status}`}>{scheme.verification_status}</span></div>
+      <h3>{scheme.name}</h3>
+      <p>{scheme.description}</p>
+      <button className="text-button" onClick={onOpen}>View details <Icon name="arrow" size={16} /></button>
+    </article>
+  )
+}
+
+function SchemeModal({ scheme, onClose }) {
+  return (
+    <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && onClose()}>
+      <article className="scheme-modal">
+        <button className="modal-close" onClick={onClose}>×</button>
+        <span className="category-badge">{scheme.category}</span>
+        <h2>{scheme.name}</h2>
+        <p>{scheme.description}</p>
+        <div className="scheme-detail"><h3>Eligibility</h3><p>{scheme.eligibility_criteria}</p></div>
+        <div className="scheme-detail"><h3>Required documents</h3>{scheme.required_documents?.length ? <ul>{scheme.required_documents.map((document, index) => <li key={index}>{document}</li>)}</ul> : <p>Not specified.</p>}</div>
+        <div className="scheme-detail"><h3>How to apply</h3><p>{scheme.application_procedure}</p></div>
+        <a className="primary-button" href={scheme.source_url} target="_blank" rel="noreferrer">Visit official source <Icon name="arrow" size={17} /></a>
+      </article>
+    </div>
   )
 }
 

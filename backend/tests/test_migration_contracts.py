@@ -1,0 +1,96 @@
+import unittest
+from pathlib import Path
+
+from app.core.database import Base
+from app.models import Complaint, ComplaintHistory, GovernmentScheme
+
+
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+
+
+class MigrationContractTests(unittest.TestCase):
+    def test_day5_migration_matches_complaint_models(self) -> None:
+        migration = (
+            BACKEND_ROOT / "migrations" / "day5_grievances.sql"
+        ).read_text(encoding="utf-8")
+        normalized = migration.lower()
+
+        complaint_columns = {
+            column.name for column in Base.metadata.tables["complaints"].columns
+        }
+        required_complaint_columns = {
+            "tracking_number",
+            "recommended_department_id",
+            "assigned_officer_id",
+            "updated_at",
+        }
+        self.assertTrue(required_complaint_columns.issubset(complaint_columns))
+        for column_name in required_complaint_columns:
+            self.assertIn(column_name, normalized)
+
+        history_columns = {
+            column.name
+            for column in Base.metadata.tables["complaint_history"].columns
+        }
+        self.assertTrue(
+            {
+                "complaint_id",
+                "from_status",
+                "to_status",
+                "changed_by_user_id",
+                "created_at",
+            }.issubset(history_columns)
+        )
+        self.assertIn("create table if not exists complaint_history", normalized)
+        self.assertIn("insert into complaint_history", normalized)
+
+    def test_day6_migration_matches_government_scheme_model(self) -> None:
+        migration = (
+            BACKEND_ROOT / "migrations" / "day6_schemes.sql"
+        ).read_text(encoding="utf-8")
+        normalized = migration.lower()
+
+        scheme_columns = {
+            column.name
+            for column in Base.metadata.tables["government_schemes"].columns
+        }
+        required_scheme_columns = {
+            "name",
+            "category",
+            "description",
+            "eligibility_criteria",
+            "required_documents",
+            "application_procedure",
+            "source_url",
+            "last_verified_at",
+            "is_active",
+            "created_at",
+            "updated_at",
+        }
+        self.assertTrue(required_scheme_columns.issubset(scheme_columns))
+        for column_name in required_scheme_columns:
+            self.assertIn(column_name, normalized)
+
+        self.assertIn(
+            "create table if not exists government_schemes", normalized
+        )
+        self.assertIn("required_documents json not null default", normalized)
+
+    def test_migrations_use_idempotent_postgresql_statements(self) -> None:
+        day5 = (
+            BACKEND_ROOT / "migrations" / "day5_grievances.sql"
+        ).read_text(encoding="utf-8").lower()
+        day6 = (
+            BACKEND_ROOT / "migrations" / "day6_schemes.sql"
+        ).read_text(encoding="utf-8").lower()
+
+        self.assertIn("alter table complaints", day5)
+        self.assertIn("add column if not exists", day5)
+        self.assertIn("create unique index if not exists", day5)
+        self.assertIn("create table if not exists complaint_history", day5)
+        self.assertIn("create table if not exists government_schemes", day6)
+        self.assertIn("create index if not exists", day6)
+
+
+if __name__ == "__main__":
+    unittest.main()

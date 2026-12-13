@@ -17,6 +17,20 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: SecretStr = SecretStr("")
     GEMINI_MODEL: str = Field(default="gemini-4-neon", min_length=1)
     GEMINI_TIMEOUT_SECONDS: int = Field(default=20, ge=1, le=120)
+    AI_CATEGORY_DEPARTMENT_MAPPING: dict[str, str] = Field(
+        default_factory=lambda: {
+            "Water Supply": "Water Resources Department",
+            "Electricity": "Electricity Department",
+            "Roads and Infrastructure": "Public Works Department",
+            "Sanitation": "Municipal Administration",
+            "Public Health": "Public Health Department",
+            "Agriculture": "Agriculture Department",
+            "Education": "Education Department",
+            "Pensions and Welfare": "Pensions and Welfare Department",
+            "Public Safety": "Public Safety Department",
+            "Other": "General Public Services Department",
+        }
+    )
 
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[2] / ".env",

@@ -28,6 +28,10 @@ class GeminiProviderError(GeminiServiceError):
     pass
 
 
+class GeminiTransientProviderError(GeminiProviderError):
+    pass
+
+
 class GeminiResponseError(GeminiServiceError):
     pass
 
@@ -79,7 +83,18 @@ class GeminiService:
         except (httpx2.TimeoutException, TimeoutError) as exc:
             logger.warning("Gemini request timed out (%s)", type(exc).__name__)
             raise GeminiTimeoutError("Gemini request timed out.") from None
-        except (errors.APIError, httpx2.TransportError) as exc:
+        except errors.APIError as exc:
+            if getattr(exc, "code", None) in {429, 500, 502, 503, 504}:
+                logger.warning(
+                    "Gemini transient request failure (status=%s)",
+                    getattr(exc, "code", "unknown"),
+                )
+                raise GeminiTransientProviderError(
+                    "Gemini request failed temporarily."
+                ) from None
+            logger.warning("Gemini request failed (%s)", type(exc).__name__)
+            raise GeminiProviderError("Gemini request failed.") from None
+        except httpx2.TransportError as exc:
             logger.warning("Gemini request failed (%s)", type(exc).__name__)
             raise GeminiProviderError("Gemini request failed.") from None
 

@@ -67,6 +67,11 @@ For an existing PostgreSQL database, apply `backend/migrations/day5_grievances.s
 and then `backend/migrations/day6_schemes.sql` before deploying. The SQLite
 integration tests do not validate PostgreSQL migrations.
 
+The migration contract tests verify that both scripts remain synchronized with
+the complaint, complaint-history, and government-scheme SQLAlchemy models and
+use idempotent PostgreSQL statements. Apply and rerun the scripts against a
+throwaway PostgreSQL database before promoting migration changes.
+
 ## Authentication
 
 The backend uses Argon2 password hashes and signed JWT access tokens. The ignored local `backend/.env` has a generated secret; for another environment, generate a unique key with `python -c "import secrets; print(secrets.token_urlsafe(48))"` and set `JWT_SECRET_KEY`, `JWT_ALGORITHM`, and `ACCESS_TOKEN_EXPIRE_MINUTES` from `.env.example`.
@@ -121,19 +126,29 @@ table for new databases.
 
 Set `GEMINI_API_KEY` only in the ignored `backend/.env` or the deployment
 secret manager. `GEMINI_MODEL` defaults to `gemini-4-neon`; configure
-`GEMINI_TIMEOUT_SECONDS` from 1 to 120 seconds as needed. The key is loaded as a
-secret and is never returned by API responses or application logs.
+`GEMINI_TIMEOUT_SECONDS` from 1 to 120 seconds as needed. Category-to-department
+recommendations can be configured with the JSON
+`AI_CATEGORY_DEPARTMENT_MAPPING` setting in `.env`; every supported category
+must map to a non-empty department. The key is loaded as a secret and is never
+returned by API responses or application logs.
 
 - `GET /api/v1/ai/status` reports configuration and model name without making a network request.
 - `POST /api/v1/ai/test` is admin-only and sends one fixed, non-sensitive sample prompt to Gemini.
+- `POST /api/v1/ai/classify-complaint` requires authentication and accepts only a synthetic example with `is_synthetic: true`. It returns a controlled category, a department from the configured mapping, priority, summary, recommendation, confidence, and processing status.
 
-The sample request uses `store=false`, bounded output, and a configured
-timeout. The API does not accept citizen prompts and does not send grievance
-text, personal information, or documents to Gemini. The service layer accepts
-explicit internal prompts for later features; those features must add consent
-and data-minimization controls before using citizen content. Tests mock Gemini
-responses and do not make real API calls.
+Gemini requests use `store=false`, bounded output, and a configured timeout.
+The complaint-classification endpoint rejects requests without an explicit
+synthetic-data assertion and screens common contact details, names, street
+addresses, and tracking numbers before sending text. Do not enter real
+complaints or identifying information; these checks cannot prove that arbitrary
+text is synthetic. Classification results are advisory, priorities must be
+supported by the example, and the backend derives department/action
+recommendations from controlled mappings. Transient 429/5xx failures receive
+one retry; malformed model output produces a marked safe fallback. Tests mock
+Gemini responses and do not make real API calls. Any future processing of real
+citizen content requires explicit consent and additional data-minimization
+controls.
 
 ## Current status
 
-Day 1 established the local toolchain and project baseline. Day 2 added the FastAPI application, configurable settings, CORS, health-check endpoints, and API documentation. Day 3 added SQLAlchemy models, database sessions, and a database health endpoint. Day 4 adds registration, login, Argon2 password hashing, JWT authentication, and role-based dependencies. Day 5 adds protected grievance submission, tracking, classification recommendations, and status history. Day 6 adds government scheme records, public discovery/search, admin management, and verification status. Day 8 adds a secret-safe Gemini service and an admin-only sample test endpoint.
+Day 1 established the local toolchain and project baseline. Day 2 added the FastAPI application, configurable settings, CORS, health-check endpoints, and API documentation. Day 3 added SQLAlchemy models, database sessions, and a database health endpoint. Day 4 adds registration, login, Argon2 password hashing, JWT authentication, and role-based dependencies. Day 5 adds protected grievance submission, tracking, classification recommendations, and status history. Day 6 adds government scheme records, public discovery/search, admin management, and verification status. Day 8 adds a secret-safe Gemini service and an admin-only sample test endpoint. Day 10 adds authenticated AI classification for explicitly synthetic examples with mapped department recommendations and privacy safeguards.

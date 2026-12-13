@@ -13,6 +13,7 @@ from app.services.gemini_service import (
     GeminiProviderError,
     GeminiResponseError,
     GeminiService,
+    GeminiTransientProviderError,
     GeminiTimeoutError,
 )
 
@@ -90,6 +91,22 @@ class GeminiServiceTests(unittest.TestCase):
         client.interactions.create.return_value = SimpleNamespace(output_text=" ")
         with self.assertRaises(GeminiResponseError):
             GeminiService(client=client).generate_text("A harmless sample prompt.")
+
+    def test_only_transient_api_statuses_are_marked_retryable(self) -> None:
+        transient_client = Mock()
+        transient_client.interactions.create.side_effect = errors.APIError(
+            503, {"message": "private provider detail"}
+        )
+        with self.assertRaises(GeminiTransientProviderError):
+            GeminiService(client=transient_client).generate_text("synthetic sample")
+
+        permanent_client = Mock()
+        permanent_client.interactions.create.side_effect = errors.APIError(
+            400, {"message": "private provider detail"}
+        )
+        with self.assertRaises(GeminiProviderError) as raised:
+            GeminiService(client=permanent_client).generate_text("synthetic sample")
+        self.assertNotIsInstance(raised.exception, GeminiTransientProviderError)
 
 
 if __name__ == "__main__":
