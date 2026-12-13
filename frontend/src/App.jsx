@@ -49,6 +49,28 @@ const applicationEventLabels = {
   additional_information_received: 'Additional information received',
 }
 
+const serviceRequestStatusLabels = {
+  DRAFT: 'Draft',
+  SUBMITTED: 'Submitted',
+  UNDER_REVIEW: 'Under review',
+  ADDITIONAL_INFORMATION_REQUIRED: 'Additional information required',
+  RESUBMITTED: 'Resubmitted',
+  IN_PROGRESS: 'In progress',
+  COMPLETED: 'Completed',
+  REJECTED: 'Rejected',
+}
+
+const serviceRequestEventLabels = {
+  created: 'Draft created',
+  submitted: 'Request submitted',
+  assigned: 'Officer assignment updated',
+  status_updated: 'Status updated',
+  additional_information_requested: 'Additional information requested',
+  additional_information_received: 'Additional information received',
+  document_uploaded: 'Supporting document uploaded',
+  document_downloaded: 'Supporting document accessed',
+}
+
 function App() {
   const [token, setToken] = useState(() => localStorage.getItem('civicai_token'))
   const [user, setUser] = useState(() => {
@@ -58,6 +80,7 @@ function App() {
   const [activeView, setActiveView] = useState('dashboard')
   const [authMode, setAuthMode] = useState(null)
   const [toast, setToast] = useState('')
+  const [serviceRequestServiceId, setServiceRequestServiceId] = useState(null)
 
   useEffect(() => {
     api.defaults.headers.common.Authorization = token ? `Bearer ${token}` : undefined
@@ -99,6 +122,7 @@ function App() {
           <NavButton icon="search" label="Schemes" active={activeView === 'schemes'} onClick={() => setActiveView('schemes')} />
           <NavButton icon="grid" label="Services" active={activeView === 'services'} onClick={() => setActiveView('services')} />
           {token && user && <NavButton icon="file" label={user.role === 'officer' ? 'Scheme reviews' : user.role === 'admin' ? 'Scheme monitor' : 'My applications'} active={activeView === 'applications'} onClick={() => setActiveView('applications')} />}
+          {token && user && <NavButton icon="file" label={user.role === 'officer' ? 'Assigned service requests' : user.role === 'admin' ? 'Service request monitor' : 'My service requests'} active={activeView === 'service-requests'} onClick={() => setActiveView('service-requests')} />}
           <NavButton icon="spark" label="AI insights" active={activeView === 'intelligence'} onClick={() => setActiveView('intelligence')} />
           <NavButton icon="spark" label="Assistant" active={activeView === 'assistant'} onClick={() => setActiveView('assistant')} />
           {user && ['officer', 'admin'].includes(user.role) && <NavButton icon="chart" label="Analytics" active={activeView === 'analytics'} onClick={() => setActiveView('analytics')} />}
@@ -115,7 +139,7 @@ function App() {
         <header className="topbar">
           <div>
             <p className="eyebrow">Citizen services portal</p>
-            <h1>{activeView === 'dashboard' ? 'Good morning' : activeView === 'complaints' ? 'Complaints' : activeView === 'schemes' ? 'Government schemes' : activeView === 'services' ? 'Government services' : activeView === 'applications' ? user?.role === 'officer' ? 'Scheme application reviews' : user?.role === 'admin' ? 'Scheme application monitoring' : 'My scheme applications' : activeView === 'assistant' ? 'Citizen assistant' : activeView === 'analytics' ? 'Administrative Analytics' : activeView === 'notifications' ? 'Notifications' : 'AI Complaint Intelligence'}</h1>
+            <h1>{activeView === 'dashboard' ? 'Good morning' : activeView === 'complaints' ? 'Complaints' : activeView === 'schemes' ? 'Government schemes' : activeView === 'services' ? 'Government services' : activeView === 'applications' ? user?.role === 'officer' ? 'Scheme application reviews' : user?.role === 'admin' ? 'Scheme application monitoring' : 'My scheme applications' : activeView === 'service-requests' ? user?.role === 'officer' ? 'Assigned service requests' : user?.role === 'admin' ? 'Service request monitoring' : 'My service requests' : activeView === 'assistant' ? 'Citizen assistant' : activeView === 'analytics' ? 'Administrative Analytics' : activeView === 'notifications' ? 'Notifications' : 'AI Complaint Intelligence'}</h1>
           </div>
           <div className="topbar-actions">
             <button className="icon-button" aria-label="Notifications" onClick={() => token ? setActiveView('notifications') : setAuthMode('login')}><Icon name="bell" /></button>
@@ -134,8 +158,9 @@ function App() {
         {activeView === 'dashboard' && <Dashboard user={user} setView={setActiveView} setAuthMode={setAuthMode} />}
         {activeView === 'complaints' && <Complaints token={token} setAuthMode={setAuthMode} toast={setToast} />}
         {activeView === 'schemes' && <Schemes token={token} setAuthMode={setAuthMode} setView={setActiveView} toast={setToast} />}
-        {activeView === 'services' && <ServiceDirectory token={token} user={user} setAuthMode={setAuthMode} toast={setToast} />}
+        {activeView === 'services' && <ServiceDirectory token={token} user={user} setAuthMode={setAuthMode} toast={setToast} onStartRequest={service => { setServiceRequestServiceId(service.id); setActiveView('service-requests') }} />}
         {activeView === 'applications' && <SchemeApplications token={token} user={user} setAuthMode={setAuthMode} toast={setToast} />}
+        {activeView === 'service-requests' && <ServiceRequests token={token} user={user} setAuthMode={setAuthMode} toast={setToast} initialServiceId={serviceRequestServiceId} />}
         {activeView === 'intelligence' && <ComplaintIntelligence token={token} setAuthMode={setAuthMode} />}
         {activeView === 'assistant' && <CitizenAssistant token={token} setAuthMode={setAuthMode} />}
         {activeView === 'analytics' && <AnalyticsDashboard token={token} setAuthMode={setAuthMode} />}
@@ -181,6 +206,7 @@ function Dashboard({ user, setView, setAuthMode }) {
           <ActionCard icon="file" title="Register a complaint" text="Report roads, sanitation, water, or other civic issues." onClick={() => user ? setView('complaints') : setAuthMode('login')} />
           <ActionCard icon="search" title="Find schemes" text="Search verified public schemes and eligibility criteria." onClick={() => setView('schemes')} />
           {user?.role === 'citizen' && <ActionCard icon="file" title="Track scheme applications" text="View your CivicAI application references, review status, and requests for information." onClick={() => setView('applications')} />}
+          {user && <ActionCard icon="file" title={user.role === 'officer' ? 'Review service requests' : user.role === 'admin' ? 'Monitor service requests' : 'Track service requests'} text={user.role === 'officer' ? 'Review and process requests assigned to your department.' : user.role === 'admin' ? 'Assign requests and review processing activity.' : 'Submit requests and follow their status and history.'} onClick={() => setView('service-requests')} />}
           <ActionCard icon="grid" title="Government services" text="Find service requirements, departments, and application instructions." onClick={() => user ? setView('services') : setAuthMode('login')} />
           <ActionCard icon="pin" title="Track progress" text="Track a complaint using its unique tracking number." onClick={() => setView('complaints')} />
           <ActionCard icon="spark" title="AI complaint intelligence" text="Try classification with a fictional, non-sensitive example." onClick={() => setView('intelligence')} />
@@ -694,7 +720,7 @@ function ComplaintCard({ item, onStatusChange }) {
   )
 }
 
-function ServiceDirectory({ token, user, setAuthMode, toast }) {
+function ServiceDirectory({ token, user, setAuthMode, toast, onStartRequest }) {
   const isAdmin = user?.role === 'admin'
   const [services, setServices] = useState([])
   const [adminServices, setAdminServices] = useState([])
@@ -928,7 +954,7 @@ function ServiceDirectory({ token, user, setAuthMode, toast }) {
           </article>
         ))}</div>}
 
-      {selected && <ServiceDetailModal service={selected} onClose={() => setSelected(null)} />}
+      {selected && <ServiceDetailModal service={selected} onClose={() => setSelected(null)} onStartRequest={user?.role === 'citizen' ? () => onStartRequest(selected) : null} />}
 
       {isAdmin && (
         <section className="service-admin">
@@ -969,7 +995,7 @@ function ServiceDirectory({ token, user, setAuthMode, toast }) {
   )
 }
 
-function ServiceDetailModal({ service, onClose }) {
+function ServiceDetailModal({ service, onClose, onStartRequest }) {
   return (
     <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && onClose()}>
       <article className="scheme-modal service-detail-modal">
@@ -982,8 +1008,477 @@ function ServiceDetailModal({ service, onClose }) {
         <div className="scheme-detail"><h3>Eligibility information</h3><p>{service.eligibility_information}</p></div>
         <div className="scheme-detail"><h3>Required documents</h3>{service.required_documents.length ? <ul>{service.required_documents.map((document, index) => <li key={index}>{document}</li>)}</ul> : <p>No documents are listed in the approved record.</p>}</div>
         <div className="scheme-detail"><h3>Application procedure</h3><p>{service.application_procedure}</p></div>
+        {onStartRequest && <button className="secondary-button" type="button" onClick={onStartRequest}>Start a service request</button>}
         <a className="primary-button" href={service.source_url} target="_blank" rel="noopener noreferrer">Open official service source <Icon name="arrow" size={17} /></a>
       </article>
+    </div>
+  )
+}
+
+function toLocalDateTimeInput(value) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
+  return date.toISOString().slice(0, 16)
+}
+
+function getServiceRequestStatusOptions(currentStatus) {
+  if (currentStatus === 'SUBMITTED') return ['UNDER_REVIEW']
+  if (currentStatus === 'UNDER_REVIEW') return ['IN_PROGRESS', 'COMPLETED', 'REJECTED']
+  if (currentStatus === 'RESUBMITTED') return ['UNDER_REVIEW', 'IN_PROGRESS']
+  if (currentStatus === 'IN_PROGRESS') return ['COMPLETED', 'REJECTED']
+  return []
+}
+
+function ServiceRequests({ token, user, setAuthMode, toast, initialServiceId }) {
+  const isCitizen = user?.role === 'citizen'
+  const isOfficer = user?.role === 'officer'
+  const isAdmin = user?.role === 'admin'
+  const canProcess = isOfficer || isAdmin
+  const [requests, setRequests] = useState([])
+  const [total, setTotal] = useState(0)
+  const [offset, setOffset] = useState(0)
+  const [services, setServices] = useState([])
+  const [departments, setDepartments] = useState([])
+  const [officers, setOfficers] = useState([])
+  const [statistics, setStatistics] = useState(null)
+  const [filters, setFilters] = useState({
+    department_id: '',
+    officer_id: '',
+    status: '',
+    created_from: '',
+    created_to: '',
+  })
+  const [serviceId, setServiceId] = useState(initialServiceId ? String(initialServiceId) : '')
+  const [requestDetails, setRequestDetails] = useState('')
+  const [selectedId, setSelectedId] = useState(null)
+  const [selected, setSelected] = useState(null)
+  const [history, setHistory] = useState([])
+  const [adminHistory, setAdminHistory] = useState([])
+  const [documents, setDocuments] = useState([])
+  const [documentType, setDocumentType] = useState('')
+  const [documentFile, setDocumentFile] = useState(null)
+  const [reviewStatus, setReviewStatus] = useState('')
+  const [publicRemark, setPublicRemark] = useState('')
+  const [internalRemark, setInternalRemark] = useState('')
+  const [informationRequest, setInformationRequest] = useState('')
+  const [informationInternalRemark, setInformationInternalRemark] = useState('')
+  const [citizenResponse, setCitizenResponse] = useState('')
+  const [assignedOfficerId, setAssignedOfficerId] = useState('')
+  const [dueAt, setDueAt] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [detailsLoading, setDetailsLoading] = useState(false)
+  const [actionLoading, setActionLoading] = useState(false)
+  const [error, setError] = useState('')
+  const detailsRequest = useRef(0)
+
+  const loadRequests = useCallback(async () => {
+    if (!token || !user) return
+    setLoading(true)
+    setError('')
+    try {
+      let endpoint = '/service-requests/'
+      let params = { offset, limit: 20 }
+      if (isOfficer) endpoint = '/service-requests/officer/assigned'
+      if (isAdmin) {
+        endpoint = '/service-requests/admin'
+        params = { ...params }
+        Object.entries(filters).forEach(([key, value]) => {
+          if (value) params[key] = value
+        })
+      }
+      const response = await api.get(endpoint, { params })
+      setRequests(response.data.items)
+      setTotal(response.data.total)
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to load service requests.')
+    } finally {
+      setLoading(false)
+    }
+  }, [filters, isAdmin, isOfficer, offset, token, user])
+
+  const loadAdminData = useCallback(async () => {
+    if (!token || !isAdmin) return
+    try {
+      const [statisticsResponse, officersResponse, departmentsResponse] = await Promise.all([
+        api.get('/service-requests/admin/statistics'),
+        api.get('/service-requests/admin/officers'),
+        api.get('/services/departments/admin'),
+      ])
+      setStatistics(statisticsResponse.data)
+      setOfficers(officersResponse.data)
+      setDepartments(departmentsResponse.data)
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to load service request monitoring data.')
+    }
+  }, [isAdmin, token])
+
+  const loadServices = useCallback(async () => {
+    if (!token || !isCitizen) return
+    try {
+      const response = await api.get('/services/', { params: { limit: 100 } })
+      setServices(response.data)
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to load active government services.')
+    }
+  }, [isCitizen, token])
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadRequests()
+      loadAdminData()
+      loadServices()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [loadAdminData, loadRequests, loadServices])
+
+  async function openRequest(requestId) {
+    const requestVersion = detailsRequest.current + 1
+    detailsRequest.current = requestVersion
+    setSelectedId(requestId)
+    setSelected(null)
+    setHistory([])
+    setAdminHistory([])
+    setDocuments([])
+    setError('')
+    setDetailsLoading(true)
+    try {
+      const [requestResponse, historyResponse, documentResponse] = await Promise.all([
+        api.get(`/service-requests/${requestId}`),
+        api.get(`/service-requests/${requestId}/history`),
+        api.get(`/service-requests/${requestId}/documents`),
+      ])
+      if (requestVersion !== detailsRequest.current) return
+      setSelected(requestResponse.data)
+      setHistory(historyResponse.data)
+      setDocuments(documentResponse.data)
+      setReviewStatus(getServiceRequestStatusOptions(requestResponse.data.status)[0] || '')
+      setAssignedOfficerId('')
+      setDueAt(requestResponse.data.due_at ? toLocalDateTimeInput(requestResponse.data.due_at) : '')
+      setInformationRequest('')
+      setInformationInternalRemark('')
+      setCitizenResponse('')
+      setDocumentType('')
+      setDocumentFile(null)
+      if (isAdmin) {
+        const auditResponse = await api.get('/service-requests/admin/history', {
+          params: { service_request_id: requestId, limit: 100 },
+        })
+        if (requestVersion === detailsRequest.current) setAdminHistory(auditResponse.data)
+      }
+    } catch (requestError) {
+      if (requestVersion !== detailsRequest.current) return
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to load service request details.')
+    } finally {
+      if (requestVersion === detailsRequest.current) setDetailsLoading(false)
+    }
+  }
+
+  async function refreshSelected() {
+    await loadRequests()
+    if (selectedId !== null) await openRequest(selectedId)
+    if (isAdmin) await loadAdminData()
+  }
+
+  async function createDraft(event) {
+    event.preventDefault()
+    setActionLoading(true)
+    setError('')
+    try {
+      const response = await api.post('/service-requests/', {
+        service_id: Number(serviceId),
+        request_details: requestDetails.trim(),
+      })
+      toast('Service request draft created.')
+      setRequestDetails('')
+      await loadRequests()
+      await openRequest(response.data.id)
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to create the service request.')
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  async function performAction(action, successMessage) {
+    setActionLoading(true)
+    setError('')
+    try {
+      await action()
+      toast(successMessage)
+      await refreshSelected()
+      return true
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to update the service request.')
+      return false
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  async function submitRequest(requestId) {
+    await performAction(
+      () => api.post(`/service-requests/${requestId}/submit`),
+      'Service request submitted for review.',
+    )
+  }
+
+  async function updateStatus(event) {
+    event.preventDefault()
+    const succeeded = await performAction(
+      () => api.patch(`/service-requests/${selected.id}/status`, {
+        status: reviewStatus,
+        public_message: publicRemark.trim(),
+        internal_remark: internalRemark.trim() || null,
+      }),
+      'Service request status updated.',
+    )
+    if (succeeded) {
+      setPublicRemark('')
+      setInternalRemark('')
+    }
+  }
+
+  async function requestAdditionalInformation(event) {
+    event.preventDefault()
+    const succeeded = await performAction(
+      () => api.post(`/service-requests/${selected.id}/additional-information`, {
+        public_message: informationRequest.trim(),
+        internal_remark: informationInternalRemark.trim() || null,
+      }),
+      'Additional information requested from the citizen.',
+    )
+    if (succeeded) {
+      setInformationRequest('')
+      setInformationInternalRemark('')
+    }
+  }
+
+  async function respondToInformationRequest(event) {
+    event.preventDefault()
+    const succeeded = await performAction(
+      () => api.post(`/service-requests/${selected.id}/additional-information/response`, {
+        message: citizenResponse.trim(),
+      }),
+      'Your response was added to the service request.',
+    )
+    if (succeeded) setCitizenResponse('')
+  }
+
+  async function assignRequest(event) {
+    event.preventDefault()
+    const payload = { officer_id: Number(assignedOfficerId) }
+    if (dueAt) payload.due_at = new Date(dueAt).toISOString()
+    const succeeded = await performAction(
+      () => api.post(`/service-requests/${selected.id}/assign`, payload),
+      'Service request assignment updated.',
+    )
+    if (succeeded) setAssignedOfficerId('')
+  }
+
+  async function uploadDocument(event) {
+    event.preventDefault()
+    if (!documentFile) return
+    const form = event.currentTarget
+    const formData = new FormData()
+    formData.append('file', documentFile)
+    formData.append('document_type', documentType || selected.required_documents[0] || 'Supporting document')
+    const succeeded = await performAction(
+      () => api.post(`/service-requests/${selected.id}/documents`, formData),
+      'Supporting document uploaded to private storage.',
+    )
+    if (succeeded) {
+      setDocumentFile(null)
+      form.reset()
+    }
+  }
+
+  async function downloadDocument(document) {
+    setActionLoading(true)
+    setError('')
+    try {
+      const response = await api.get(
+        `/service-requests/${selected.id}/documents/${document.id}/download`,
+        { responseType: 'blob' },
+      )
+      const url = window.URL.createObjectURL(response.data)
+      const link = window.document.createElement('a')
+      link.href = url
+      link.download = `civicai-service-request-document-${document.id}${document.file_extension}`
+      window.document.body.appendChild(link)
+      link.click()
+      link.remove()
+      setTimeout(() => window.URL.revokeObjectURL(url), 1000)
+      await openRequest(selected.id)
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to download this private document.')
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  if (!token || !user) {
+    return <div className="content empty-state"><span className="empty-icon"><Icon name="file" size={28} /></span><h2>Sign in to manage service requests</h2><p>Request tracking is available to authenticated citizens, officers, and administrators.</p><button className="primary-button" onClick={() => setAuthMode('login')}>Sign in</button></div>
+  }
+
+  const statusOptions = getServiceRequestStatusOptions(selected?.status)
+  const canRequestInformation = ['UNDER_REVIEW', 'RESUBMITTED', 'IN_PROGRESS'].includes(selected?.status)
+  const canUploadDocuments = isCitizen && selected && !['COMPLETED', 'REJECTED'].includes(selected.status)
+  const requiredDocumentTypes = selected?.required_documents?.length
+    ? selected.required_documents
+    : ['Supporting document']
+
+  return (
+    <div className="content service-requests-content">
+      {isAdmin && statistics && (
+        <div className="service-request-statistics">
+          <div className="metric-card"><span>Total requests</span><strong>{statistics.total}</strong></div>
+          <div className="metric-card"><span>Pending</span><strong>{statistics.pending}</strong></div>
+          <div className="metric-card"><span>Completed</span><strong>{statistics.completed}</strong></div>
+          <div className="metric-card"><span>Rejected</span><strong>{statistics.rejected}</strong></div>
+          <div className="metric-card accent"><span>Overdue (assigned due date passed)</span><strong>{statistics.overdue}</strong></div>
+        </div>
+      )}
+
+      {isCitizen && (
+        <form className="service-request-create" onSubmit={createDraft}>
+          <div><span className="card-kicker">New service request</span><h2>Create a tracking draft</h2><p>Submitting creates a CivicAI request record. It does not submit an application to an external government portal.</p></div>
+          <label>Government service
+            <select value={serviceId} onChange={event => setServiceId(event.target.value)} required>
+              <option value="">Select an active service</option>
+              {services.map(service => <option key={service.id} value={service.id}>{service.name} · {service.department.department_name}</option>)}
+            </select>
+          </label>
+          <label>Request details<textarea value={requestDetails} onChange={event => setRequestDetails(event.target.value)} minLength="1" maxLength="4000" required placeholder="Describe the service you are requesting. Do not include passwords or payment details." /></label>
+          <button className="primary-button" type="submit" disabled={actionLoading || !services.length}>{actionLoading ? 'Saving…' : 'Create draft'}</button>
+          {!services.length && <p className="advisory-note">No active services are available. Browse the Government services directory for approved listings.</p>}
+        </form>
+      )}
+
+      {isAdmin && (
+        <section className="service-request-filters">
+          <div className="section-heading"><div><span className="card-kicker">Administration</span><h2>Filter service requests</h2></div></div>
+          <div className="analytics-filters service-request-filter-grid">
+            <label>Department<select value={filters.department_id} onChange={event => { setOffset(0); setFilters({ ...filters, department_id: event.target.value }) }}><option value="">All departments</option>{departments.map(item => <option key={item.id} value={item.id}>{item.department_name}</option>)}</select></label>
+            <label>Officer<select value={filters.officer_id} onChange={event => { setOffset(0); setFilters({ ...filters, officer_id: event.target.value }) }}><option value="">All officers</option>{officers.filter(item => !filters.department_id || String(item.department_id) === filters.department_id).map(item => <option key={item.id} value={item.id}>{item.name} · {item.department_name}</option>)}</select></label>
+            <label>Status<select value={filters.status} onChange={event => { setOffset(0); setFilters({ ...filters, status: event.target.value }) }}><option value="">All statuses</option>{Object.entries(serviceRequestStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+            <label>Created from<input type="date" value={filters.created_from} onChange={event => { setOffset(0); setFilters({ ...filters, created_from: event.target.value }) }} /></label>
+            <label>Created through<input type="date" value={filters.created_to} onChange={event => { setOffset(0); setFilters({ ...filters, created_to: event.target.value }) }} /></label>
+          </div>
+        </section>
+      )}
+
+      {error && <div className="classification-error" role="alert">{error}</div>}
+      <div className="service-request-layout">
+        <section className="service-request-list-panel">
+          <div className="section-heading"><div><span className="card-kicker">{isOfficer ? 'Assigned to you' : isAdmin ? 'All departments' : 'Citizen portal'}</span><h2>{isOfficer ? 'Assigned requests' : isAdmin ? 'Service requests' : 'My requests'}</h2></div><span className="result-count">{total} total</span></div>
+          {loading ? <div className="loading">Loading service requests…</div> : requests.length === 0 ? <div className="empty-inline"><p>No service requests match this view.</p></div> :
+            <div className="service-request-list">{requests.map(item => (
+              <button className={selectedId === item.id ? 'service-request-row selected' : 'service-request-row'} key={item.id} onClick={() => openRequest(item.id)}>
+                <span><strong>{item.service_name}</strong><small>{item.reference_number} · {item.department_name}</small></span>
+                <span className={`service-request-status status-${item.status.toLowerCase()}`}>{serviceRequestStatusLabels[item.status]}</span>
+              </button>
+            ))}</div>}
+          <div className="service-request-pagination">
+            <button className="secondary-button" disabled={offset === 0 || loading} onClick={() => setOffset(Math.max(0, offset - 20))}>Previous</button>
+            <small>{total ? `${offset + 1}–${Math.min(offset + requests.length, total)} of ${total}` : '0 requests'}</small>
+            <button className="secondary-button" disabled={offset + requests.length >= total || loading} onClick={() => setOffset(offset + 20)}>Next</button>
+          </div>
+        </section>
+
+        <section className="service-request-detail-panel">
+          {!selectedId ? <div className="empty-inline"><p>Select a service request to view its details and status timeline.</p></div> :
+            detailsLoading || !selected ? <div className="loading">Loading request details…</div> : (
+              <>
+                <div className="service-request-detail-heading">
+                  <div><span className="card-kicker">{selected.reference_number}</span><h2>{selected.service_name}</h2><p>{selected.department_name}{selected.assigned_officer_name ? ` · Assigned to ${selected.assigned_officer_name}` : ''}</p></div>
+                  <span className={`service-request-status status-${selected.status.toLowerCase()}`}>{serviceRequestStatusLabels[selected.status]}</span>
+                </div>
+                <div className="service-request-description"><strong>Request details</strong><p>{selected.request_details}</p><small>Created {new Date(selected.created_at).toLocaleString()}{selected.due_at ? ` · Due ${new Date(selected.due_at).toLocaleString()}` : ''}</small></div>
+
+                {isCitizen && selected.status === 'DRAFT' && <button className="primary-button" disabled={actionLoading} onClick={() => submitRequest(selected.id)}>Submit request</button>}
+
+                {canProcess && statusOptions.length > 0 && (
+                  <form className="service-request-action-form" onSubmit={updateStatus}>
+                    <h3>Update processing status</h3>
+                    <label>New status<select value={reviewStatus} onChange={event => setReviewStatus(event.target.value)}>{statusOptions.map(value => <option key={value} value={value}>{serviceRequestStatusLabels[value]}</option>)}</select></label>
+                    <label>Citizen-visible message<textarea value={publicRemark} onChange={event => setPublicRemark(event.target.value)} maxLength="4000" required placeholder="Explain the status update to the citizen." /></label>
+                    <label>Internal officer remark<textarea value={internalRemark} onChange={event => setInternalRemark(event.target.value)} maxLength="2000" placeholder="Optional internal note; hidden from citizens." /></label>
+                    <button className="primary-button" type="submit" disabled={actionLoading || !publicRemark.trim()}>Save status update</button>
+                  </form>
+                )}
+
+                {canProcess && canRequestInformation && (
+                  <form className="service-request-action-form" onSubmit={requestAdditionalInformation}>
+                    <h3>Request additional information</h3>
+                    <label>Citizen-visible request<textarea value={informationRequest} onChange={event => setInformationRequest(event.target.value)} maxLength="4000" required placeholder="Specify the information needed." /></label>
+                    <label>Internal officer remark<textarea value={informationInternalRemark} onChange={event => setInformationInternalRemark(event.target.value)} maxLength="2000" placeholder="Optional internal note; hidden from citizens." /></label>
+                    <button className="secondary-button" type="submit" disabled={actionLoading || !informationRequest.trim()}>Request information</button>
+                  </form>
+                )}
+
+                {isCitizen && selected.status === 'ADDITIONAL_INFORMATION_REQUIRED' && (
+                  <form className="service-request-action-form" onSubmit={respondToInformationRequest}>
+                    <h3>Respond to information request</h3>
+                    <p>{history.filter(item => item.event_type === 'additional_information_requested').slice(-1)[0]?.public_message || 'Additional information was requested.'}</p>
+                    <label>Your response<textarea value={citizenResponse} onChange={event => setCitizenResponse(event.target.value)} maxLength="4000" required placeholder="Provide only the requested information." /></label>
+                    <button className="primary-button" type="submit" disabled={actionLoading || !citizenResponse.trim()}>Send response</button>
+                  </form>
+                )}
+
+                {isAdmin && !['DRAFT', 'COMPLETED', 'REJECTED'].includes(selected.status) && (
+                  <form className="service-request-action-form" onSubmit={assignRequest}>
+                    <h3>Assign or reassign officer</h3>
+                    {selected.assigned_officer_name && <p>Current officer: {selected.assigned_officer_name}</p>}
+                    <label>Department officer<select value={assignedOfficerId} onChange={event => setAssignedOfficerId(event.target.value)} required><option value="">Choose an active officer</option>{officers.filter(item => item.department_name === selected.department_name).map(item => <option key={item.id} value={item.id}>{item.name} · {item.department_name}</option>)}</select></label>
+                    <label>Due date<input type="datetime-local" value={dueAt} onChange={event => setDueAt(event.target.value)} /></label>
+                    <button className="secondary-button" type="submit" disabled={actionLoading || !assignedOfficerId}>Save assignment</button>
+                  </form>
+                )}
+
+                <section className="service-request-documents">
+                  <h3>Supporting documents</h3>
+                  {documents.length === 0 ? <p>No supporting documents have been uploaded.</p> : documents.map(document => (
+                    <div className="service-request-document" key={document.id}>
+                      <div><strong>{document.document_type}</strong><small>{Math.ceil(document.size_bytes / 1024)} KB · {document.security_scan_status.replaceAll('_', ' ')}</small>
+                        {document.security_scan_status === 'NOT_CONFIGURED' && <small className="document-security-warning">No malware scanner is configured; this file has not been verified.</small>}
+                        {document.security_scan_status === 'ERROR' && <small className="document-security-warning">The configured security scan failed; this file is not marked clean.</small>}
+                      </div>
+                      <button className="text-button" type="button" onClick={() => downloadDocument(document)} disabled={actionLoading}>Secure download</button>
+                    </div>
+                  ))}
+                  {canUploadDocuments && (
+                    <form className="service-request-upload" onSubmit={uploadDocument}>
+                      <label>Document type<select value={documentType || requiredDocumentTypes[0]} onChange={event => setDocumentType(event.target.value)}>{requiredDocumentTypes.map(item => <option key={item} value={item}>{item}</option>)}</select></label>
+                      <label>File (PDF, PNG, or JPEG)<input type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" onChange={event => setDocumentFile(event.target.files?.[0] || null)} required /></label>
+                      <button className="secondary-button" type="submit" disabled={actionLoading || !documentFile}>Upload private document</button>
+                    </form>
+                  )}
+                </section>
+
+                <section className="service-request-timeline">
+                  <h3>Request history</h3>
+                  {(isAdmin ? adminHistory : history).map(entry => (
+                    <article className="service-request-history-entry" key={entry.id}>
+                      <span className="timeline-marker"></span>
+                      <div><strong>{serviceRequestEventLabels[entry.event_type] || entry.event_type}</strong><small>{new Date(entry.created_at).toLocaleString()}{isAdmin && entry.actor_name ? ` · ${entry.actor_name} (${entry.actor_role})` : ''}</small>
+                        {entry.public_message && <p>{entry.public_message}</p>}
+                        {canProcess && entry.internal_remark && <p className="internal-remark">{entry.internal_remark}</p>}
+                      </div>
+                    </article>
+                  ))}
+                </section>
+              </>
+            )}
+        </section>
+      </div>
     </div>
   )
 }

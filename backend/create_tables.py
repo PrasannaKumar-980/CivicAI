@@ -14,6 +14,9 @@ from app.models import (
     SchemeApplicationHistory,
     SchemeApplicationDocument,
     SchemeApplicationDocumentHistory,
+    ServiceRequest,
+    ServiceRequestHistory,
+    ServiceRequestDocument,
     User,
 )
 

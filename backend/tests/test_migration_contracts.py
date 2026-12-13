@@ -17,6 +17,9 @@ from app.models import (
     SchemeApplicationDocument,
     SchemeApplicationDocumentHistory,
     SchemeApplicationHistory,
+    ServiceRequest,
+    ServiceRequestDocument,
+    ServiceRequestHistory,
 )
 
 
@@ -388,6 +391,79 @@ class MigrationContractTests(unittest.TestCase):
         self.assertEqual(
             SchemeApplicationDocumentHistory.__tablename__,
             "scheme_application_document_history",
+        )
+
+    def test_day19_migration_matches_service_request_models(self) -> None:
+        migration = (
+            BACKEND_ROOT / "migrations" / "day19_service_request_management.sql"
+        ).read_text(encoding="utf-8").lower()
+        request_columns = {
+            column.name
+            for column in Base.metadata.tables["service_requests"].columns
+        }
+        history_columns = {
+            column.name
+            for column in Base.metadata.tables["service_request_history"].columns
+        }
+        document_columns = {
+            column.name
+            for column in Base.metadata.tables["service_request_documents"].columns
+        }
+        notification_columns = {
+            column.name
+            for column in Base.metadata.tables["notifications"].columns
+        }
+
+        self.assertTrue(
+            {
+                "reference_number",
+                "citizen_user_id",
+                "service_id",
+                "department_id",
+                "assigned_officer_id",
+                "status",
+                "request_details",
+                "required_documents",
+                "due_at",
+                "submitted_at",
+            }.issubset(request_columns)
+        )
+        self.assertTrue(
+            {
+                "service_request_id",
+                "changed_by_user_id",
+                "event_type",
+                "from_status",
+                "to_status",
+                "public_message",
+                "internal_remark",
+                "related_document_id",
+            }.issubset(history_columns)
+        )
+        self.assertTrue(
+            {
+                "service_request_id",
+                "uploaded_by_user_id",
+                "storage_key",
+                "document_type",
+                "file_extension",
+                "mime_type",
+                "size_bytes",
+                "security_scan_status",
+            }.issubset(document_columns)
+        )
+        self.assertIn("service_request_id", notification_columns)
+        self.assertIn("create table if not exists service_requests", migration)
+        self.assertIn("create table if not exists service_request_history", migration)
+        self.assertIn("create table if not exists service_request_documents", migration)
+        self.assertIn("add column if not exists service_request_id", migration)
+        self.assertIn("drop constraint if exists ck_notifications_single_subject", migration)
+        self.assertIn("ck_service_requests_status", migration)
+        self.assertIn("ck_service_request_documents_positive_size", migration)
+        self.assertEqual(ServiceRequest.__tablename__, "service_requests")
+        self.assertEqual(ServiceRequestHistory.__tablename__, "service_request_history")
+        self.assertEqual(
+            ServiceRequestDocument.__tablename__, "service_request_documents"
         )
 
 

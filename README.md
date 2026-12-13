@@ -264,6 +264,58 @@ uploads and reviews. Apply
 `backend/migrations/day18_document_management.sql` after Day 17. New databases
 include the document tables through `python create_tables.py`.
 
+## Government service request management
+
+Citizens can create drafts for active service records, submit them for CivicAI
+processing, follow an append-only request timeline, respond to information
+requests, and upload supporting documents. A CivicAI service request is a
+tracking and processing record; it does not submit an application to an
+external government system or make an official government decision.
+
+Supported states are `DRAFT`, `SUBMITTED`, `UNDER_REVIEW`,
+`ADDITIONAL_INFORMATION_REQUIRED`, `RESUBMITTED`, `IN_PROGRESS`, `COMPLETED`,
+and `REJECTED`. Citizens can submit drafts and respond to information requests;
+responses move the request to `RESUBMITTED`. Officers can advance only assigned
+requests through valid transitions. Completed and rejected requests are
+terminal. Public messages and internal officer remarks are stored separately;
+citizens never receive internal remarks.
+
+- `POST /api/v1/service-requests/` creates a citizen-owned draft for an active
+  service and department. `POST /{request_id}/submit` submits it.
+- `GET /api/v1/service-requests/` lists only the signed-in citizen's requests;
+  `offset` and `limit` provide pagination. `GET /{request_id}` and
+  `GET /{request_id}/history` are restricted to the owner, assigned officer, or
+  an administrator.
+- `GET /api/v1/service-requests/officer/assigned` lists only the signed-in
+  officer's requests. `PATCH /{request_id}/status`,
+  `POST /{request_id}/additional-information`, and
+  `POST /{request_id}/additional-information/response` implement review and
+  information exchange.
+- Admin-only `GET /api/v1/service-requests/admin` supports department, officer,
+  service, status, and creation-date filters with pagination.
+  `POST /{request_id}/assign` assigns or reassigns an active officer from the
+  request's department and may set a due date.
+- Admin-only `/admin/statistics`, `/admin/officers`, and `/admin/history`
+  provide processing counts, eligible assignment options, and audit history.
+  Overdue counts include only non-terminal requests with an explicitly assigned
+  due date that has passed; requests without due dates are not treated as
+  overdue.
+- `POST /{request_id}/documents`, `GET /{request_id}/documents`, and
+  `GET /{request_id}/documents/{document_id}/download` provide request-scoped
+  private supporting-document access. Uploads use the same PDF/PNG/JPEG,
+  signature, size, private-storage, and configurable scanner controls as scheme
+  application documents. A missing scanner is reported as
+  `NOT_CONFIGURED`, not as a clean scan.
+
+Request notifications use the existing inbox and event-key deduplication.
+Document metadata and timelines never include storage paths or client
+filenames. Citizens can access only their requests and files; officers can
+access only requests assigned to them in their department; admin controls
+require the admin role. Apply
+`backend/migrations/day19_service_request_management.sql` after Day 18. New
+databases include the request, history, document, and notification subject
+tables through `python create_tables.py`.
+
 ## Gemini service
 
 Set `GEMINI_API_KEY` only in the ignored `backend/.env` or the deployment

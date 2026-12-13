@@ -16,6 +16,7 @@ from app.routers import (
     schemes,
     scheme_applications,
     scheme_application_documents,
+    service_requests,
     users,
 )
 
@@ -95,6 +96,11 @@ app.include_router(
     government_services.router,
     prefix=f"{settings.API_PREFIX}/services",
     tags=["Government Services"],
+)
+app.include_router(
+    service_requests.router,
+    prefix=f"{settings.API_PREFIX}/service-requests",
+    tags=["Government Service Requests"],
 )
 app.include_router(
     ai.router,

@@ -7,6 +7,7 @@ class NotificationResponse(BaseModel):
     id: int
     complaint_id: int | None
     scheme_application_id: int | None
+    service_request_id: int | None
     title: str
     message: str
     is_read: bool

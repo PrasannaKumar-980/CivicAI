@@ -16,6 +16,9 @@ from app.models.scheme_application_document import SchemeApplicationDocument
 from app.models.scheme_application_document_history import (
     SchemeApplicationDocumentHistory,
 )
+from app.models.service_request import ServiceRequest
+from app.models.service_request_document import ServiceRequestDocument
+from app.models.service_request_history import ServiceRequestHistory
 from app.models.user import User
 
 __all__ = [
@@ -34,4 +37,7 @@ __all__ = [
     "SchemeApplicationHistory",
     "SchemeApplicationDocument",
     "SchemeApplicationDocumentHistory",
+    "ServiceRequest",
+    "ServiceRequestHistory",
+    "ServiceRequestDocument",
 ]
