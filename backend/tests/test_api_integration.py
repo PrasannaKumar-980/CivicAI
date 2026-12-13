@@ -371,6 +371,293 @@ class BackendApiIntegrationTests(unittest.TestCase):
             self.client.get(f"/api/v1/schemes/{scheme['id']}").status_code, 404
         )
 
+    def test_service_directory_is_authenticated_and_admin_managed(self) -> None:
+        citizen_headers = self._register("service-citizen@example.com")
+        _admin, admin_headers = self._role_headers(
+            "admin", "service-admin@example.com"
+        )
+        department_payload = {
+            "department_name": "Community Services Department",
+            "description": "Coordinates approved community service programs.",
+        }
+
+        self.assertEqual(
+            self.client.get("/api/v1/services/").status_code,
+            401,
+        )
+        forbidden_department = self.client.post(
+            "/api/v1/services/departments",
+            headers=citizen_headers,
+            json=department_payload,
+        )
+        self.assertEqual(forbidden_department.status_code, 403)
+
+        created_department = self.client.post(
+            "/api/v1/services/departments",
+            headers=admin_headers,
+            json=department_payload,
+        )
+        self.assertEqual(created_department.status_code, 201, created_department.text)
+        department = created_department.json()
+        self.assertTrue(department["is_active"])
+        duplicate_department = self.client.post(
+            "/api/v1/services/departments",
+            headers=admin_headers,
+            json=department_payload,
+        )
+        self.assertEqual(duplicate_department.status_code, 409)
+
+        public_departments = self.client.get(
+            "/api/v1/services/departments",
+            headers=citizen_headers,
+        )
+        self.assertEqual(public_departments.status_code, 200)
+        self.assertEqual(public_departments.json()[0]["id"], department["id"])
+        self.assertEqual(
+            self.client.get("/api/v1/services/departments").status_code,
+            401,
+        )
+
+        service_payload = {
+            "department_id": department["id"],
+            "name": "Household Water Connection Service",
+            "category": "Water",
+            "description": "Guidance for household water connections.",
+            "eligibility_information": "Residents must apply through the city portal.",
+            "required_documents": ["Proof of residence", "Property record"],
+            "application_procedure": "Complete the form on the official service portal.",
+            "source_url": "https://services.gov.example/water-connection",
+        }
+        forbidden_service = self.client.post(
+            "/api/v1/services/",
+            headers=citizen_headers,
+            json=service_payload,
+        )
+        self.assertEqual(forbidden_service.status_code, 403)
+        insecure_source = self.client.post(
+            "/api/v1/services/",
+            headers=admin_headers,
+            json={**service_payload, "source_url": "http://services.gov.example"},
+        )
+        self.assertEqual(insecure_source.status_code, 422)
+        invalid_department = self.client.post(
+            "/api/v1/services/",
+            headers=admin_headers,
+            json={**service_payload, "department_id": 9999},
+        )
+        self.assertEqual(invalid_department.status_code, 404)
+
+        created_service = self.client.post(
+            "/api/v1/services/",
+            headers=admin_headers,
+            json=service_payload,
+        )
+        self.assertEqual(created_service.status_code, 201, created_service.text)
+        service = created_service.json()
+        self.assertEqual(service["department"]["department_name"], department_payload["department_name"])
+        self.assertEqual(
+            service["required_documents"],
+            ["Proof of residence", "Property record"],
+        )
+        listed = self.client.get(
+            "/api/v1/services/",
+            headers=citizen_headers,
+            params={
+                "q": "water",
+                "category": "Water",
+                "department_id": department["id"],
+            },
+        )
+        self.assertEqual(listed.status_code, 200, listed.text)
+        self.assertEqual([item["id"] for item in listed.json()], [service["id"]])
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/services/{service['id']}",
+                headers=citizen_headers,
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.get(f"/api/v1/services/{service['id']}").status_code,
+            401,
+        )
+
+        updated_payload = {
+            **service_payload,
+            "name": "Updated Household Water Connection",
+            "description": "Updated service details from its official source.",
+            "is_active": True,
+        }
+        updated = self.client.put(
+            f"/api/v1/services/{service['id']}",
+            headers=admin_headers,
+            json=updated_payload,
+        )
+        self.assertEqual(updated.status_code, 200, updated.text)
+        self.assertEqual(updated.json()["name"], updated_payload["name"])
+        service_history = self.client.get(
+            f"/api/v1/services/{service['id']}/history",
+            headers=admin_headers,
+        )
+        self.assertEqual(
+            [entry["action"] for entry in service_history.json()],
+            ["create", "update"],
+        )
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/services/{service['id']}/history",
+                headers=citizen_headers,
+            ).status_code,
+            403,
+        )
+
+        deleted_service = self.client.delete(
+            f"/api/v1/services/{service['id']}",
+            headers=admin_headers,
+        )
+        self.assertEqual(deleted_service.status_code, 204)
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/services/{service['id']}",
+                headers=citizen_headers,
+            ).status_code,
+            404,
+        )
+        admin_services = self.client.get(
+            "/api/v1/services/admin",
+            headers=admin_headers,
+        )
+        self.assertEqual(admin_services.status_code, 200)
+        self.assertFalse(admin_services.json()[0]["is_active"])
+
+        updated_department = self.client.put(
+            f"/api/v1/services/departments/{department['id']}",
+            headers=admin_headers,
+            json={
+                **department_payload,
+                "description": "Updated public service information.",
+                "is_active": True,
+            },
+        )
+        self.assertEqual(updated_department.status_code, 200)
+        deleted_department = self.client.delete(
+            f"/api/v1/services/departments/{department['id']}",
+            headers=admin_headers,
+        )
+        self.assertEqual(deleted_department.status_code, 204)
+        self.assertEqual(
+            self.client.get(
+                "/api/v1/services/departments",
+                headers=citizen_headers,
+            ).json(),
+            [],
+        )
+        department_history = self.client.get(
+            f"/api/v1/services/departments/{department['id']}/history",
+            headers=admin_headers,
+        )
+        self.assertEqual(
+            [entry["action"] for entry in department_history.json()],
+            ["create", "update", "deactivate"],
+        )
+        complaint = self.client.post(
+            "/api/v1/complaints/",
+            headers=citizen_headers,
+            json={
+                "title": "Water service issue",
+                "description": "A sample water supply issue for workflow validation.",
+            },
+        )
+        self.assertEqual(complaint.status_code, 201, complaint.text)
+        self.assertIsNone(complaint.json()["recommended_department"])
+        inactive_department_assignment = self.client.patch(
+            f"/api/v1/complaints/{complaint.json()['id']}/assignment",
+            headers=admin_headers,
+            json={"department_id": department["id"]},
+        )
+        self.assertEqual(inactive_department_assignment.status_code, 409)
+
+    def test_citizen_assistant_retrieves_only_active_service_records(self) -> None:
+        citizen_headers = self._register("service-assistant@example.com")
+        _admin, admin_headers = self._role_headers(
+            "admin", "service-assistant-admin@example.com"
+        )
+        department = self.client.post(
+            "/api/v1/services/departments",
+            headers=admin_headers,
+            json={
+                "department_name": "Water Services",
+                "description": "Maintains community water service information.",
+            },
+        ).json()
+        service = self.client.post(
+            "/api/v1/services/",
+            headers=admin_headers,
+            json={
+                "department_id": department["id"],
+                "name": "Household Water Connection Service",
+                "category": "Water",
+                "description": "Guidance for household water connections.",
+                "eligibility_information": "Residents must apply through the city portal.",
+                "required_documents": ["Proof of residence"],
+                "application_procedure": "Apply at the official service portal.",
+                "source_url": "https://services.gov.example/water-connection",
+            },
+        ).json()
+        self.client.post(
+            "/api/v1/services/",
+            headers=admin_headers,
+            json={
+                "department_id": department["id"],
+                "name": "Household Water Contact Listing",
+                "category": "Water",
+                "description": "Contact citizen 555-123-4567 for household water help.",
+                "eligibility_information": "Residents may request assistance.",
+                "required_documents": [],
+                "application_procedure": "Use the official portal.",
+                "source_url": "https://services.gov.example/water-contact",
+            },
+        )
+        service_id = service["id"]
+        answer = (
+            '{"answer":"Description: Guidance for household water connections.",'
+            f'"source_ids":["service:{service_id}"]}}'
+        )
+        question = "What does Household Water Connection Service do?"
+        with patch(
+            "app.services.citizen_assistant.gemini_service.generate_text",
+            return_value=answer,
+        ) as generate_text:
+            response = self.client.post(
+                "/api/v1/ai/assistant",
+                headers=citizen_headers,
+                json={"question": question},
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["response_status"], "grounded")
+        self.assertEqual(response.json()["sources"][0]["title"], service["name"])
+        prompt = generate_text.call_args.args[0]
+        self.assertIn("Water Services", prompt)
+        self.assertNotIn("555-123-4567", prompt)
+        self.assertNotIn(question, prompt)
+
+        self.client.delete(
+            f"/api/v1/services/{service['id']}",
+            headers=admin_headers,
+        )
+        with patch(
+            "app.services.citizen_assistant.gemini_service.generate_text"
+        ) as generate_text:
+            inactive = self.client.post(
+                "/api/v1/ai/assistant",
+                headers=citizen_headers,
+                json={"question": question},
+            )
+        self.assertEqual(inactive.status_code, 200)
+        self.assertEqual(inactive.json()["response_status"], "fallback")
+        self.assertEqual(inactive.json()["sources"], [])
+        generate_text.assert_not_called()
+
     def test_ai_status_and_admin_sample_test_never_accept_citizen_content(self) -> None:
         citizen_headers = self._register("ai-citizen@example.com")
         _admin, admin_headers = self._role_headers("admin", "ai-admin@example.com")

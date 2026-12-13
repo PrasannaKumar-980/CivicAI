@@ -107,7 +107,13 @@ def submit_complaint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Complaint:
-    departments = list(db.scalars(select(Department).order_by(Department.id)))
+    departments = list(
+        db.scalars(
+            select(Department)
+            .where(Department.is_active.is_(True))
+            .order_by(Department.id)
+        )
+    )
     classification = classify_grievance(data.title, data.description, departments)
     complaint = Complaint(
         user_id=current_user.id,
@@ -237,6 +243,11 @@ def assign_complaint(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Department not found",
+        )
+    if not department.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot assign a complaint to an inactive department",
         )
     if (
         current_user.role == "officer"

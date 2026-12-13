@@ -79,6 +79,7 @@ function App() {
           <NavButton icon="grid" label="Overview" active={activeView === 'dashboard'} onClick={() => setActiveView('dashboard')} />
           <NavButton icon="file" label="My complaints" active={activeView === 'complaints'} onClick={() => setActiveView('complaints')} />
           <NavButton icon="search" label="Schemes" active={activeView === 'schemes'} onClick={() => setActiveView('schemes')} />
+          <NavButton icon="grid" label="Services" active={activeView === 'services'} onClick={() => setActiveView('services')} />
           <NavButton icon="spark" label="AI insights" active={activeView === 'intelligence'} onClick={() => setActiveView('intelligence')} />
           <NavButton icon="spark" label="Assistant" active={activeView === 'assistant'} onClick={() => setActiveView('assistant')} />
           {user && ['officer', 'admin'].includes(user.role) && <NavButton icon="chart" label="Analytics" active={activeView === 'analytics'} onClick={() => setActiveView('analytics')} />}
@@ -95,7 +96,7 @@ function App() {
         <header className="topbar">
           <div>
             <p className="eyebrow">Citizen services portal</p>
-            <h1>{activeView === 'dashboard' ? 'Good morning' : activeView === 'complaints' ? 'Complaints' : activeView === 'schemes' ? 'Government schemes' : activeView === 'assistant' ? 'Citizen assistant' : activeView === 'analytics' ? 'Administrative Analytics' : activeView === 'notifications' ? 'Notifications' : 'AI Complaint Intelligence'}</h1>
+            <h1>{activeView === 'dashboard' ? 'Good morning' : activeView === 'complaints' ? 'Complaints' : activeView === 'schemes' ? 'Government schemes' : activeView === 'services' ? 'Government services' : activeView === 'assistant' ? 'Citizen assistant' : activeView === 'analytics' ? 'Administrative Analytics' : activeView === 'notifications' ? 'Notifications' : 'AI Complaint Intelligence'}</h1>
           </div>
           <div className="topbar-actions">
             <button className="icon-button" aria-label="Notifications" onClick={() => token ? setActiveView('notifications') : setAuthMode('login')}><Icon name="bell" /></button>
@@ -114,6 +115,7 @@ function App() {
         {activeView === 'dashboard' && <Dashboard user={user} setView={setActiveView} setAuthMode={setAuthMode} />}
         {activeView === 'complaints' && <Complaints token={token} setAuthMode={setAuthMode} toast={setToast} />}
         {activeView === 'schemes' && <Schemes toast={setToast} />}
+        {activeView === 'services' && <ServiceDirectory token={token} user={user} setAuthMode={setAuthMode} toast={setToast} />}
         {activeView === 'intelligence' && <ComplaintIntelligence token={token} setAuthMode={setAuthMode} />}
         {activeView === 'assistant' && <CitizenAssistant token={token} setAuthMode={setAuthMode} />}
         {activeView === 'analytics' && <AnalyticsDashboard token={token} setAuthMode={setAuthMode} />}
@@ -158,6 +160,7 @@ function Dashboard({ user, setView, setAuthMode }) {
         <div className="action-grid">
           <ActionCard icon="file" title="Register a complaint" text="Report roads, sanitation, water, or other civic issues." onClick={() => user ? setView('complaints') : setAuthMode('login')} />
           <ActionCard icon="search" title="Find schemes" text="Search verified public schemes and eligibility criteria." onClick={() => setView('schemes')} />
+          <ActionCard icon="grid" title="Government services" text="Find service requirements, departments, and application instructions." onClick={() => user ? setView('services') : setAuthMode('login')} />
           <ActionCard icon="pin" title="Track progress" text="Track a complaint using its unique tracking number." onClick={() => setView('complaints')} />
           <ActionCard icon="spark" title="AI complaint intelligence" text="Try classification with a fictional, non-sensitive example." onClick={() => setView('intelligence')} />
           {user && ['officer', 'admin'].includes(user.role) && <ActionCard icon="chart" title="Administrative analytics" text="Review anonymized complaint trends and department performance." onClick={() => setView('analytics')} />}
@@ -667,6 +670,300 @@ function ComplaintCard({ item, onStatusChange }) {
         </div>
       )}
     </article>
+  )
+}
+
+function ServiceDirectory({ token, user, setAuthMode, toast }) {
+  const isAdmin = user?.role === 'admin'
+  const [services, setServices] = useState([])
+  const [adminServices, setAdminServices] = useState([])
+  const [adminDepartments, setAdminDepartments] = useState([])
+  const [categoryOptions, setCategoryOptions] = useState([])
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [directoryError, setDirectoryError] = useState('')
+  const [managementError, setManagementError] = useState('')
+  const [selected, setSelected] = useState(null)
+  const [editingServiceId, setEditingServiceId] = useState(null)
+  const [editingDepartmentId, setEditingDepartmentId] = useState(null)
+  const [serviceForm, setServiceForm] = useState({
+    department_id: '',
+    name: '',
+    category: '',
+    description: '',
+    eligibility_information: '',
+    required_documents: '',
+    application_procedure: '',
+    source_url: '',
+    is_active: true,
+  })
+  const [departmentForm, setDepartmentForm] = useState({
+    department_name: '',
+    description: '',
+    is_active: true,
+  })
+
+  const loadDirectory = useCallback(async (search = '', categoryFilter = '') => {
+    setLoading(true)
+    setDirectoryError('')
+    try {
+      const params = { limit: 100 }
+      if (search.trim()) params.q = search.trim()
+      if (categoryFilter) params.category = categoryFilter
+      const response = await api.get('/services/', { params })
+      setServices(response.data)
+      if (!search.trim() && !categoryFilter) {
+        setCategoryOptions([...new Set(response.data.map(service => service.category))].sort())
+      }
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setDirectoryError(typeof detail === 'string' ? detail : 'Unable to load government services.')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  const loadAdminCatalog = useCallback(async () => {
+    if (!isAdmin) return
+    try {
+      const [serviceResponse, departmentResponse] = await Promise.all([
+        api.get('/services/admin'),
+        api.get('/services/departments/admin'),
+      ])
+      setAdminServices(serviceResponse.data)
+      setAdminDepartments(departmentResponse.data)
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setManagementError(typeof detail === 'string' ? detail : 'Unable to load catalog management data.')
+    }
+  }, [isAdmin])
+
+  useEffect(() => {
+    if (!token) return
+    const timer = setTimeout(() => {
+      loadDirectory()
+      loadAdminCatalog()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [token, loadDirectory, loadAdminCatalog])
+
+  async function refreshCatalog() {
+    await loadDirectory(query, category)
+    await loadAdminCatalog()
+  }
+
+  function resetServiceForm() {
+    setEditingServiceId(null)
+    setServiceForm({
+      department_id: '',
+      name: '',
+      category: '',
+      description: '',
+      eligibility_information: '',
+      required_documents: '',
+      application_procedure: '',
+      source_url: '',
+      is_active: true,
+    })
+  }
+
+  function editService(service) {
+    setEditingServiceId(service.id)
+    setServiceForm({
+      department_id: String(service.department_id),
+      name: service.name,
+      category: service.category,
+      description: service.description,
+      eligibility_information: service.eligibility_information,
+      required_documents: service.required_documents.join('\n'),
+      application_procedure: service.application_procedure,
+      source_url: service.source_url,
+      is_active: service.is_active,
+    })
+    setManagementError('')
+  }
+
+  async function saveService(event) {
+    event.preventDefault()
+    setManagementError('')
+    const payload = {
+      department_id: Number(serviceForm.department_id),
+      name: serviceForm.name.trim(),
+      category: serviceForm.category.trim(),
+      description: serviceForm.description.trim(),
+      eligibility_information: serviceForm.eligibility_information.trim(),
+      required_documents: serviceForm.required_documents.split(/\r?\n/).map(document => document.trim()).filter(Boolean),
+      application_procedure: serviceForm.application_procedure.trim(),
+      source_url: serviceForm.source_url.trim(),
+    }
+    if (editingServiceId !== null) payload.is_active = serviceForm.is_active
+    try {
+      if (editingServiceId === null) {
+        await api.post('/services/', payload)
+        toast('Government service added.')
+      } else {
+        await api.put(`/services/${editingServiceId}`, payload)
+        toast('Government service updated.')
+      }
+      resetServiceForm()
+      await refreshCatalog()
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setManagementError(typeof detail === 'string' ? detail : 'Unable to save government service.')
+    }
+  }
+
+  async function deactivateService(service) {
+    if (!window.confirm(`Deactivate ${service.name}?`)) return
+    try {
+      await api.delete(`/services/${service.id}`)
+      toast('Government service deactivated.')
+      await refreshCatalog()
+    } catch {
+      setManagementError('Unable to deactivate government service.')
+    }
+  }
+
+  function editDepartment(department) {
+    setEditingDepartmentId(department.id)
+    setDepartmentForm({
+      department_name: department.department_name,
+      description: department.description || '',
+      is_active: department.is_active,
+    })
+    setManagementError('')
+  }
+
+  async function saveDepartment(event) {
+    event.preventDefault()
+    setManagementError('')
+    const payload = {
+      department_name: departmentForm.department_name.trim(),
+      description: departmentForm.description.trim() || null,
+    }
+    if (editingDepartmentId !== null) payload.is_active = departmentForm.is_active
+    try {
+      if (editingDepartmentId === null) {
+        await api.post('/services/departments', payload)
+        toast('Department added.')
+      } else {
+        await api.put(`/services/departments/${editingDepartmentId}`, payload)
+        toast('Department updated.')
+      }
+      setEditingDepartmentId(null)
+      setDepartmentForm({ department_name: '', description: '', is_active: true })
+      await refreshCatalog()
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setManagementError(typeof detail === 'string' ? detail : 'Unable to save department.')
+    }
+  }
+
+  async function deactivateDepartment(department) {
+    if (!window.confirm(`Deactivate ${department.department_name}? Its services will be hidden.`)) return
+    try {
+      await api.delete(`/services/departments/${department.id}`)
+      toast('Department deactivated.')
+      await refreshCatalog()
+    } catch {
+      setManagementError('Unable to deactivate department.')
+    }
+  }
+
+  if (!token) {
+    return <div className="content empty-state"><span className="empty-icon"><Icon name="grid" size={28} /></span><h2>Sign in to browse government services</h2><p>Service listings are available to authenticated citizens.</p><button className="primary-button" onClick={() => setAuthMode('login')}>Sign in</button></div>
+  }
+
+  const categories = isAdmin
+    ? [...new Set(adminServices.map(service => service.category))].sort()
+    : categoryOptions
+  const activeDepartments = adminDepartments.filter(department => department.is_active)
+
+  return (
+    <div className="content services-content">
+      <form className="service-search" onSubmit={event => { event.preventDefault(); loadDirectory(query, category) }}>
+        <Icon name="search" size={20} />
+        <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search services, departments, or requirements" />
+        <select aria-label="Filter by category" value={category} onChange={event => setCategory(event.target.value)}>
+          <option value="">All categories</option>
+          {categories.map(option => <option key={option} value={option}>{option}</option>)}
+        </select>
+        <button className="primary-button" type="submit">Search</button>
+      </form>
+
+      <div className="section-heading">
+        <div><span className="card-kicker">Approved public catalog</span><h2>Government services</h2></div>
+        <span className="result-count">{services.length} results</span>
+      </div>
+      {directoryError && <div className="classification-error" role="alert">{directoryError}</div>}
+      {loading ? <div className="loading">Loading services…</div> : services.length === 0 ? <div className="empty-inline"><p>No services matched your search.</p></div> :
+        <div className="service-grid">{services.map(service => (
+          <article className="service-card" key={service.id}>
+            <div className="service-card-meta"><span className="category-badge">{service.category}</span><small>{service.department.department_name}</small></div>
+            <h3>{service.name}</h3>
+            <p>{service.description}</p>
+            <button className="text-button" onClick={() => setSelected(service)}>View service details <Icon name="arrow" size={16} /></button>
+          </article>
+        ))}</div>}
+
+      {selected && <ServiceDetailModal service={selected} onClose={() => setSelected(null)} />}
+
+      {isAdmin && (
+        <section className="service-admin">
+          <div className="section-heading"><div><span className="card-kicker">Administrator tools</span><h2>Manage service directory</h2></div><button className="text-button" onClick={refreshCatalog}>Refresh catalog</button></div>
+          {managementError && <div className="classification-error" role="alert">{managementError}</div>}
+          <div className="service-admin-grid">
+            <form className="catalog-form" onSubmit={saveDepartment}>
+              <h3>{editingDepartmentId === null ? 'Add department' : 'Edit department'}</h3>
+              <label>Department name<input value={departmentForm.department_name} onChange={event => setDepartmentForm({ ...departmentForm, department_name: event.target.value })} maxLength="150" minLength="2" required /></label>
+              <label>Public description<textarea value={departmentForm.description} onChange={event => setDepartmentForm({ ...departmentForm, description: event.target.value })} maxLength="10000" rows="3" /></label>
+              {editingDepartmentId !== null && <label className="catalog-checkbox"><input type="checkbox" checked={departmentForm.is_active} onChange={event => setDepartmentForm({ ...departmentForm, is_active: event.target.checked })} /> Active department</label>}
+              <div className="catalog-form-actions"><button className="primary-button" type="submit">{editingDepartmentId === null ? 'Add department' : 'Save department'}</button>{editingDepartmentId !== null && <button className="secondary-button" type="button" onClick={() => { setEditingDepartmentId(null); setDepartmentForm({ department_name: '', description: '', is_active: true }) }}>Cancel</button>}</div>
+              <div className="catalog-admin-list">
+                {adminDepartments.map(department => <div className="catalog-admin-row" key={department.id}><div><strong>{department.department_name}</strong><small>{department.is_active ? 'Active' : 'Inactive'}</small></div><button className="text-button" type="button" onClick={() => editDepartment(department)}>Edit</button>{department.is_active && <button className="text-button danger-text" type="button" onClick={() => deactivateDepartment(department)}>Deactivate</button>}</div>)}
+              </div>
+            </form>
+
+            <form className="catalog-form" onSubmit={saveService}>
+              <h3>{editingServiceId === null ? 'Add government service' : 'Edit government service'}</h3>
+              <label>Department<select value={serviceForm.department_id} onChange={event => setServiceForm({ ...serviceForm, department_id: event.target.value })} required><option value="">Select a department</option>{activeDepartments.map(department => <option key={department.id} value={department.id}>{department.department_name}</option>)}</select></label>
+              <label>Service name<input value={serviceForm.name} onChange={event => setServiceForm({ ...serviceForm, name: event.target.value })} maxLength="200" minLength="2" required /></label>
+              <label>Category<input value={serviceForm.category} onChange={event => setServiceForm({ ...serviceForm, category: event.target.value })} maxLength="100" minLength="2" required /></label>
+              <label>Description<textarea value={serviceForm.description} onChange={event => setServiceForm({ ...serviceForm, description: event.target.value })} maxLength="10000" rows="3" required /></label>
+              <label>Eligibility information<textarea value={serviceForm.eligibility_information} onChange={event => setServiceForm({ ...serviceForm, eligibility_information: event.target.value })} maxLength="10000" rows="3" required /></label>
+              <label>Required documents (one per line)<textarea value={serviceForm.required_documents} onChange={event => setServiceForm({ ...serviceForm, required_documents: event.target.value })} maxLength="10000" rows="3" /></label>
+              <label>Application procedure<textarea value={serviceForm.application_procedure} onChange={event => setServiceForm({ ...serviceForm, application_procedure: event.target.value })} maxLength="10000" rows="3" required /></label>
+              <label>Official HTTPS source URL<input type="url" value={serviceForm.source_url} onChange={event => setServiceForm({ ...serviceForm, source_url: event.target.value })} placeholder="https://…" required /></label>
+              {editingServiceId !== null && <label className="catalog-checkbox"><input type="checkbox" checked={serviceForm.is_active} onChange={event => setServiceForm({ ...serviceForm, is_active: event.target.checked })} /> Active service</label>}
+              <div className="catalog-form-actions"><button className="primary-button" type="submit">{editingServiceId === null ? 'Add service' : 'Save service'}</button>{editingServiceId !== null && <button className="secondary-button" type="button" onClick={resetServiceForm}>Cancel</button>}</div>
+              <div className="catalog-admin-list">
+                {adminServices.map(service => <div className="catalog-admin-row" key={service.id}><div><strong>{service.name}</strong><small>{service.department.department_name} · Service {service.is_active ? 'active' : 'inactive'} · Department {service.department.is_active ? 'active' : 'inactive'}</small></div><button className="text-button" type="button" onClick={() => editService(service)}>Edit</button>{service.is_active && <button className="text-button danger-text" type="button" onClick={() => deactivateService(service)}>Deactivate</button>}</div>)}
+              </div>
+            </form>
+          </div>
+        </section>
+      )}
+    </div>
+  )
+}
+
+function ServiceDetailModal({ service, onClose }) {
+  return (
+    <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && onClose()}>
+      <article className="scheme-modal service-detail-modal">
+        <button className="modal-close" onClick={onClose}>×</button>
+        <span className="category-badge">{service.category}</span>
+        <h2>{service.name}</h2>
+        <p><strong>Department:</strong> {service.department.department_name}</p>
+        {service.department.description && <p>{service.department.description}</p>}
+        <p>{service.description}</p>
+        <div className="scheme-detail"><h3>Eligibility information</h3><p>{service.eligibility_information}</p></div>
+        <div className="scheme-detail"><h3>Required documents</h3>{service.required_documents.length ? <ul>{service.required_documents.map((document, index) => <li key={index}>{document}</li>)}</ul> : <p>No documents are listed in the approved record.</p>}</div>
+        <div className="scheme-detail"><h3>Application procedure</h3><p>{service.application_procedure}</p></div>
+        <a className="primary-button" href={service.source_url} target="_blank" rel="noopener noreferrer">Open official service source <Icon name="arrow" size={17} /></a>
+      </article>
+    </div>
   )
 }
 

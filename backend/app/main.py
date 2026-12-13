@@ -4,7 +4,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
-from app.routers import ai, analytics, auth, complaints, database, health, notifications, schemes, users
+from app.routers import (
+    ai,
+    analytics,
+    auth,
+    complaints,
+    database,
+    government_services,
+    health,
+    notifications,
+    schemes,
+    users,
+)
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -67,6 +78,11 @@ app.include_router(
     schemes.router,
     prefix=f"{settings.API_PREFIX}/schemes",
     tags=["Government Schemes"],
+)
+app.include_router(
+    government_services.router,
+    prefix=f"{settings.API_PREFIX}/services",
+    tags=["Government Services"],
 )
 app.include_router(
     ai.router,

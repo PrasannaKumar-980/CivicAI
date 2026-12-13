@@ -8,9 +8,9 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
-from app.models import GovernmentScheme
+from app.models import Department, GovernmentScheme, GovernmentService
 from app.schemas.assistant import AssistantResponse, AssistantSource
 from app.services.gemini_service import GeminiServiceError, gemini_service
 
@@ -159,6 +159,13 @@ def _contains_personal_data(question: str) -> bool:
     return any(pattern.search(question) for pattern in _PII_PATTERNS)
 
 
+def _contains_personal_data_in_source(source: dict[str, str | None]) -> bool:
+    return any(
+        _contains_personal_data(str(source.get(field) or ""))
+        for field in ("title", "text")
+    )
+
+
 def _tokens(text: str) -> set[str]:
     return {
         token.casefold()
@@ -228,6 +235,78 @@ def _scheme_documents(
     return documents
 
 
+def _service_documents(
+    db: Session,
+    question: str,
+) -> list[dict[str, str | None]]:
+    query_tokens = _tokens(question)
+    if not query_tokens:
+        return []
+    services = list(
+        db.scalars(
+            select(GovernmentService)
+            .join(GovernmentService.department)
+            .options(selectinload(GovernmentService.department))
+            .where(
+                GovernmentService.is_active.is_(True),
+                Department.is_active.is_(True),
+            )
+            .order_by(GovernmentService.name, GovernmentService.id)
+            .limit(200)
+        )
+    )
+    ranked: list[tuple[int, GovernmentService]] = []
+    for service in services:
+        searchable = " ".join(
+            (
+                service.name,
+                service.category,
+                service.description,
+                service.eligibility_information,
+                service.application_procedure,
+                service.department.department_name,
+                service.department.description or "",
+            )
+        )
+        score = len(query_tokens & _tokens(searchable))
+        if score:
+            ranked.append((score, service))
+    ranked.sort(key=lambda result: (-result[0], result[1].name.casefold()))
+
+    documents: list[dict[str, str | None]] = []
+    for _, service in ranked[:3]:
+        department = service.department
+        try:
+            parsed_url = urlsplit(service.source_url)
+        except ValueError:
+            parsed_url = None
+        source_url = (
+            service.source_url
+            if parsed_url is not None
+            and parsed_url.scheme == "https"
+            and parsed_url.netloc
+            else None
+        )
+        documents.append(
+            {
+                "id": f"service:{service.id}",
+                "title": service.name[:200],
+                "url": source_url,
+                "text": (
+                    f"Department: {department.department_name[:150]}. "
+                    f"Department information: "
+                    f"{(department.description or '')[:300]}. "
+                    f"Category: {service.category[:100]}. "
+                    f"Description: {service.description[:500]}. "
+                    f"Eligibility information: {service.eligibility_information[:500]}. "
+                    f"Application procedure: {service.application_procedure[:500]}. "
+                    f"Required documents: {', '.join(service.required_documents[:20])[:400]}."
+                ),
+            }
+        )
+    return documents
+
+
 def retrieve_approved_knowledge(
     db: Session,
     question: str,
@@ -243,7 +322,17 @@ def retrieve_approved_knowledge(
         for faq in _FAQS
         if query_tokens & faq["terms"]
     ]
-    return (faqs + _scheme_documents(db, question))[:5]
+    catalog_documents = [
+        source
+        for source in (
+            _scheme_documents(db, question) + _service_documents(db, question)
+        )
+        if not _contains_personal_data_in_source(source)
+    ]
+    return (
+        faqs
+        + catalog_documents
+    )[:5]
 
 
 def _fallback_answer(

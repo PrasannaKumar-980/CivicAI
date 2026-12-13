@@ -6,7 +6,11 @@ from app.models import (
     Complaint,
     ComplaintAction,
     ComplaintHistory,
+    Department,
+    DepartmentUpdateHistory,
     GovernmentScheme,
+    GovernmentService,
+    GovernmentServiceUpdateHistory,
     Notification,
     SchemeUpdateHistory,
 )
@@ -181,6 +185,79 @@ class MigrationContractTests(unittest.TestCase):
         self.assertIn("alter table users", normalized)
         self.assertIn("alter table complaints", normalized)
         self.assertIn("create table if not exists complaint_actions", normalized)
+
+    def test_day16_migration_matches_service_directory_models(self) -> None:
+        migration = (
+            BACKEND_ROOT / "migrations" / "day16_service_directory.sql"
+        ).read_text(encoding="utf-8").lower()
+        department_columns = {
+            column.name for column in Base.metadata.tables["departments"].columns
+        }
+        service_columns = {
+            column.name
+            for column in Base.metadata.tables["government_services"].columns
+        }
+        department_history_columns = {
+            column.name
+            for column in Base.metadata.tables["department_update_history"].columns
+        }
+        service_history_columns = {
+            column.name
+            for column in Base.metadata.tables[
+                "government_service_update_history"
+            ].columns
+        }
+        self.assertIn("is_active", department_columns)
+        self.assertIn("updated_at", department_columns)
+        self.assertTrue(
+            {
+                "department_id",
+                "name",
+                "category",
+                "description",
+                "eligibility_information",
+                "required_documents",
+                "application_procedure",
+                "source_url",
+                "is_active",
+                "created_at",
+                "updated_at",
+            }.issubset(service_columns)
+        )
+        self.assertTrue(
+            {
+                "department_id",
+                "changed_by_user_id",
+                "action",
+                "snapshot",
+                "created_at",
+            }.issubset(department_history_columns)
+        )
+        self.assertTrue(
+            {
+                "service_id",
+                "changed_by_user_id",
+                "action",
+                "snapshot",
+                "created_at",
+            }.issubset(service_history_columns)
+        )
+        self.assertIn(
+            "alter table departments", migration
+        )
+        self.assertIn(
+            "add column if not exists is_active", migration
+        )
+        self.assertIn(
+            "create table if not exists government_services", migration
+        )
+        self.assertIn(
+            "create table if not exists department_update_history", migration
+        )
+        self.assertIn(
+            "create table if not exists government_service_update_history",
+            migration,
+        )
 
 
 if __name__ == "__main__":

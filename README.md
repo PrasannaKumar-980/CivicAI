@@ -141,6 +141,37 @@ Apply `backend/migrations/day14_scheme_eligibility.sql` once to an existing
 PostgreSQL database. New databases include eligibility rules and update history
 through `python create_tables.py`.
 
+## Government service directory
+
+The directory reuses the complaint `Department` model and adds department
+soft-deactivation, official-source-backed service records, and admin audit
+history. Department and service records are never hard-deleted. Citizens,
+officers, and admins need authentication to browse active services and
+departments; catalog create/update/deactivate and history access are
+admin-only. Services require an active department and an HTTPS official source.
+
+- `GET /api/v1/services/` lists active services; optional `q`, `category`,
+  `department_id`, `offset`, and `limit` filters are supported.
+- `GET /api/v1/services/{service_id}` returns an active service and department
+  summary.
+- `GET /api/v1/services/departments` lists active departments.
+- `POST /api/v1/services/`, `PUT /api/v1/services/{service_id}`, and
+  `DELETE /api/v1/services/{service_id}` create, update/reactivate, and
+  deactivate services (admin).
+- `POST /api/v1/services/departments`,
+  `PUT /api/v1/services/departments/{department_id}`, and
+  `DELETE /api/v1/services/departments/{department_id}` manage departments
+  without deleting rows referenced by complaints or officers (admin).
+- `GET /api/v1/services/admin` and
+  `GET /api/v1/services/departments/admin` list all catalog records for admins.
+- `GET /api/v1/services/{service_id}/history` and
+  `GET /api/v1/services/departments/{department_id}/history` expose audit
+  snapshots to admins only.
+
+Apply `backend/migrations/day16_service_directory.sql` once to an existing
+PostgreSQL database. New databases include the directory through
+`python create_tables.py`.
+
 ## Gemini service
 
 Set `GEMINI_API_KEY` only in the ignored `backend/.env` or the deployment
@@ -154,7 +185,7 @@ returned by API responses or application logs.
 - `GET /api/v1/ai/status` reports configuration and model name without making a network request.
 - `POST /api/v1/ai/test` is admin-only and sends one fixed, non-sensitive sample prompt to Gemini.
 - `POST /api/v1/ai/classify-complaint` requires authentication and accepts only a synthetic example with `is_synthetic: true`. It returns a controlled category, a department from the configured mapping, priority, summary, recommendation, confidence, and processing status.
-- `POST /api/v1/ai/assistant` requires authentication and answers questions using active scheme records and fixed CivicAI service guidance. It returns citations to the matching approved sources.
+- `POST /api/v1/ai/assistant` requires authentication and answers questions using active scheme/service records and fixed CivicAI service guidance. It returns citations to the matching approved sources.
 
 Gemini requests use `store=false`, bounded output, and a configured timeout.
 The complaint-classification endpoint rejects requests without an explicit
@@ -171,23 +202,24 @@ controls.
 
 ## Citizen assistant
 
-The assistant retrieves only active government scheme records and a fixed set
-of CivicAI service instructions. It does not retrieve complaint records, account
-profiles, conversation history, or application state. Names, contact details,
-addresses, and complaint tracking numbers are screened before any request can
-reach Gemini. This is pattern-based screening and cannot detect every possible
-sensitive detail. User questions are not persisted by the application, and
-application logs do not include question text.
+The assistant retrieves only active scheme and service records linked to active
+departments, plus a fixed set of CivicAI service instructions. It does not
+retrieve complaint records, account profiles, conversation history, or
+application state. User questions are used locally for retrieval and are not
+sent to Gemini. Catalog excerpts are screened for common names, contact
+details, addresses, and tracking numbers before they can reach Gemini. This
+pattern-based screening cannot detect every possible sensitive detail. User
+questions are not persisted by the application, and application logs do not
+include question text.
 
-The question is used locally for retrieval and is not sent to Gemini. Gemini
-receives only a bounded set of retrieved public sources. Its response must be
-valid JSON and cite source IDs from that set; invalid output,
-unsupported source references, provider errors, or claims of guaranteed
-eligibility/submission produce an extractive response from the approved
-sources. The response is guidance, not an eligibility decision or proof that
-an application was filed. Complaint tracking must be done through the signed-in
-citizen's My Complaints view; tracking numbers must not be entered into the
-assistant.
+Gemini receives only a bounded set of retrieved public sources. Its response
+must be valid JSON, cite source IDs from that set, and reproduce a verbatim
+excerpt from the cited source. Invalid output, unsupported source references,
+provider errors, or claims of guaranteed eligibility/submission produce an
+extractive response from approved sources. The response is guidance, not an
+eligibility decision or proof that an application was filed. Complaint tracking
+must be done through the signed-in citizen's My Complaints view; tracking
+numbers must not be entered into the assistant.
 
 The endpoint applies a per-user in-memory limit of 20 requests per minute per
 backend process. Deployments with multiple workers or replicas should enforce
