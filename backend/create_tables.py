@@ -10,6 +10,8 @@ from app.models import (
     Notification,
     ComplaintAction,
     SchemeUpdateHistory,
+    SchemeApplication,
+    SchemeApplicationHistory,
     User,
 )
 

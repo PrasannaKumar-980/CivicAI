@@ -10,6 +10,8 @@ from app.models.government_service_update_history import (
     GovernmentServiceUpdateHistory,
 )
 from app.models.scheme_update_history import SchemeUpdateHistory
+from app.models.scheme_application import SchemeApplication
+from app.models.scheme_application_history import SchemeApplicationHistory
 from app.models.user import User
 
 __all__ = [
@@ -24,4 +26,6 @@ __all__ = [
     "GovernmentService",
     "DepartmentUpdateHistory",
     "GovernmentServiceUpdateHistory",
+    "SchemeApplication",
+    "SchemeApplicationHistory",
 ]

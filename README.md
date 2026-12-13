@@ -172,6 +172,45 @@ Apply `backend/migrations/day16_service_directory.sql` once to an existing
 PostgreSQL database. New databases include the directory through
 `python create_tables.py`.
 
+## Scheme application tracking
+
+CivicAI can create a tracking record for an active scheme, record its
+submission-for-review date, provide an authorized officer review workflow, and
+show an append-only event timeline. A CivicAI tracking record does **not**
+submit an application to an external government portal or determine official
+eligibility. Scheme application records do not accept document uploads or
+collect applicant profile fields. A citizen's response to an information
+request is visible only to that citizen, the assigned officer, and admins.
+
+- `POST /api/v1/scheme-applications/` creates a citizen-owned draft using only
+  `scheme_id`; `POST /api/v1/scheme-applications/{id}/submit` submits that
+  tracking record for CivicAI review.
+- `GET /api/v1/scheme-applications/` lists the signed-in citizen's records;
+  `offset` and `limit` support pagination.
+- `GET /api/v1/scheme-applications/{id}` and
+  `GET /api/v1/scheme-applications/{id}/history` are restricted to the owner,
+  the assigned officer, or an admin. Citizens see public timeline messages;
+  internal officer remarks are withheld.
+- `GET /api/v1/scheme-applications/officer/assigned` lists only the signed-in
+  officer's assignments. `PATCH /api/v1/scheme-applications/{id}/status`
+  advances an assigned record through review and terminal decisions.
+- `POST /api/v1/scheme-applications/{id}/additional-information` sends a
+  citizen-visible information request. The owner may respond through
+  `POST /api/v1/scheme-applications/{id}/additional-information/response`.
+- `POST /api/v1/scheme-applications/{id}/assign` assigns an active officer
+  (admin only); `GET /api/v1/scheme-applications/admin` and
+  `GET /api/v1/scheme-applications/admin/officers` are admin-only monitoring
+  endpoints.
+
+Supported statuses are `DRAFT`, `SUBMITTED`, `UNDER_REVIEW`,
+`ADDITIONAL_INFORMATION_REQUIRED`, `APPROVED`, and `REJECTED`. Status
+transitions are validated server-side. Application notifications use the
+existing notification inbox; they contain generic event messages, not
+applicant responses or internal remarks. No application content is sent to AI.
+Apply `backend/migrations/day17_scheme_application_tracking.sql` after the
+existing user, scheme, and notification migrations. `python create_tables.py`
+creates the current schema for a new database.
+
 ## Gemini service
 
 Set `GEMINI_API_KEY` only in the ignored `backend/.env` or the deployment

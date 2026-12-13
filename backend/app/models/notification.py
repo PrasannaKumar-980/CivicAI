@@ -1,6 +1,15 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -8,13 +17,23 @@ from app.core.database import Base
 
 class Notification(Base):
     __tablename__ = "notifications"
+    __table_args__ = (
+        CheckConstraint(
+            "(complaint_id IS NOT NULL AND scheme_application_id IS NULL) OR "
+            "(complaint_id IS NULL AND scheme_application_id IS NOT NULL)",
+            name="ck_notifications_single_subject",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    complaint_id: Mapped[int] = mapped_column(
-        ForeignKey("complaints.id", ondelete="CASCADE"), nullable=False, index=True
+    complaint_id: Mapped[int | None] = mapped_column(
+        ForeignKey("complaints.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    scheme_application_id: Mapped[int | None] = mapped_column(
+        ForeignKey("scheme_applications.id"), nullable=True, index=True
     )
     event_key: Mapped[str] = mapped_column(
         String(100), nullable=False, unique=True, index=True
@@ -30,3 +49,6 @@ class Notification(Base):
 
     user: Mapped["User"] = relationship("User", back_populates="notifications")
     complaint: Mapped["Complaint"] = relationship("Complaint")
+    scheme_application: Mapped["SchemeApplication | None"] = relationship(
+        "SchemeApplication"
+    )

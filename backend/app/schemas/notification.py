@@ -5,7 +5,8 @@ from pydantic import BaseModel, Field
 
 class NotificationResponse(BaseModel):
     id: int
-    complaint_id: int
+    complaint_id: int | None
+    scheme_application_id: int | None
     title: str
     message: str
     is_read: bool

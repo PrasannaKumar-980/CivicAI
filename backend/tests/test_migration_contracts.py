@@ -13,6 +13,8 @@ from app.models import (
     GovernmentServiceUpdateHistory,
     Notification,
     SchemeUpdateHistory,
+    SchemeApplication,
+    SchemeApplicationHistory,
 )
 
 
@@ -257,6 +259,61 @@ class MigrationContractTests(unittest.TestCase):
         self.assertIn(
             "create table if not exists government_service_update_history",
             migration,
+        )
+
+    def test_day17_migration_matches_scheme_application_models(self) -> None:
+        migration = (
+            BACKEND_ROOT / "migrations" / "day17_scheme_application_tracking.sql"
+        ).read_text(encoding="utf-8").lower()
+        application_columns = {
+            column.name
+            for column in Base.metadata.tables["scheme_applications"].columns
+        }
+        history_columns = {
+            column.name
+            for column in Base.metadata.tables["scheme_application_history"].columns
+        }
+        notification_columns = {
+            column.name for column in Base.metadata.tables["notifications"].columns
+        }
+        self.assertTrue(
+            {
+                "reference_number",
+                "citizen_user_id",
+                "scheme_id",
+                "assigned_officer_id",
+                "status",
+                "submitted_at",
+                "created_at",
+                "updated_at",
+            }.issubset(application_columns)
+        )
+        self.assertTrue(
+            {
+                "application_id",
+                "event_type",
+                "from_status",
+                "to_status",
+                "changed_by_user_id",
+                "public_message",
+                "internal_remark",
+                "created_at",
+            }.issubset(history_columns)
+        )
+        self.assertIn("scheme_application_id", notification_columns)
+        self.assertTrue(
+            Base.metadata.tables["notifications"].columns["complaint_id"].nullable
+        )
+        self.assertIn("create table if not exists scheme_applications", migration)
+        self.assertIn(
+            "create table if not exists scheme_application_history", migration
+        )
+        self.assertIn("alter column complaint_id drop not null", migration)
+        self.assertIn("add column if not exists scheme_application_id", migration)
+        self.assertIn("ck_notifications_single_subject", migration)
+        self.assertEqual(SchemeApplication.__tablename__, "scheme_applications")
+        self.assertEqual(
+            SchemeApplicationHistory.__tablename__, "scheme_application_history"
         )
 
 

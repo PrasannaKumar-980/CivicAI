@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import axios from 'axios'
 import './App.css'
 
@@ -29,6 +29,24 @@ const statusLabels = {
   resolved: 'Resolved',
   rejected: 'Rejected',
   closed: 'Closed',
+}
+
+const applicationStatusLabels = {
+  DRAFT: 'Draft',
+  SUBMITTED: 'Submitted to CivicAI',
+  UNDER_REVIEW: 'Under review',
+  ADDITIONAL_INFORMATION_REQUIRED: 'Additional information required',
+  APPROVED: 'Approved',
+  REJECTED: 'Rejected',
+}
+
+const applicationEventLabels = {
+  created: 'Draft created',
+  submitted: 'Submitted to CivicAI',
+  assigned: 'Officer assignment updated',
+  status_updated: 'Status updated',
+  additional_information_requested: 'Additional information requested',
+  additional_information_received: 'Additional information received',
 }
 
 function App() {
@@ -80,6 +98,7 @@ function App() {
           <NavButton icon="file" label="My complaints" active={activeView === 'complaints'} onClick={() => setActiveView('complaints')} />
           <NavButton icon="search" label="Schemes" active={activeView === 'schemes'} onClick={() => setActiveView('schemes')} />
           <NavButton icon="grid" label="Services" active={activeView === 'services'} onClick={() => setActiveView('services')} />
+          {token && user && <NavButton icon="file" label={user.role === 'officer' ? 'Scheme reviews' : user.role === 'admin' ? 'Scheme monitor' : 'My applications'} active={activeView === 'applications'} onClick={() => setActiveView('applications')} />}
           <NavButton icon="spark" label="AI insights" active={activeView === 'intelligence'} onClick={() => setActiveView('intelligence')} />
           <NavButton icon="spark" label="Assistant" active={activeView === 'assistant'} onClick={() => setActiveView('assistant')} />
           {user && ['officer', 'admin'].includes(user.role) && <NavButton icon="chart" label="Analytics" active={activeView === 'analytics'} onClick={() => setActiveView('analytics')} />}
@@ -96,7 +115,7 @@ function App() {
         <header className="topbar">
           <div>
             <p className="eyebrow">Citizen services portal</p>
-            <h1>{activeView === 'dashboard' ? 'Good morning' : activeView === 'complaints' ? 'Complaints' : activeView === 'schemes' ? 'Government schemes' : activeView === 'services' ? 'Government services' : activeView === 'assistant' ? 'Citizen assistant' : activeView === 'analytics' ? 'Administrative Analytics' : activeView === 'notifications' ? 'Notifications' : 'AI Complaint Intelligence'}</h1>
+            <h1>{activeView === 'dashboard' ? 'Good morning' : activeView === 'complaints' ? 'Complaints' : activeView === 'schemes' ? 'Government schemes' : activeView === 'services' ? 'Government services' : activeView === 'applications' ? user?.role === 'officer' ? 'Scheme application reviews' : user?.role === 'admin' ? 'Scheme application monitoring' : 'My scheme applications' : activeView === 'assistant' ? 'Citizen assistant' : activeView === 'analytics' ? 'Administrative Analytics' : activeView === 'notifications' ? 'Notifications' : 'AI Complaint Intelligence'}</h1>
           </div>
           <div className="topbar-actions">
             <button className="icon-button" aria-label="Notifications" onClick={() => token ? setActiveView('notifications') : setAuthMode('login')}><Icon name="bell" /></button>
@@ -114,8 +133,9 @@ function App() {
 
         {activeView === 'dashboard' && <Dashboard user={user} setView={setActiveView} setAuthMode={setAuthMode} />}
         {activeView === 'complaints' && <Complaints token={token} setAuthMode={setAuthMode} toast={setToast} />}
-        {activeView === 'schemes' && <Schemes toast={setToast} />}
+        {activeView === 'schemes' && <Schemes token={token} setAuthMode={setAuthMode} setView={setActiveView} toast={setToast} />}
         {activeView === 'services' && <ServiceDirectory token={token} user={user} setAuthMode={setAuthMode} toast={setToast} />}
+        {activeView === 'applications' && <SchemeApplications token={token} user={user} setAuthMode={setAuthMode} toast={setToast} />}
         {activeView === 'intelligence' && <ComplaintIntelligence token={token} setAuthMode={setAuthMode} />}
         {activeView === 'assistant' && <CitizenAssistant token={token} setAuthMode={setAuthMode} />}
         {activeView === 'analytics' && <AnalyticsDashboard token={token} setAuthMode={setAuthMode} />}
@@ -160,6 +180,7 @@ function Dashboard({ user, setView, setAuthMode }) {
         <div className="action-grid">
           <ActionCard icon="file" title="Register a complaint" text="Report roads, sanitation, water, or other civic issues." onClick={() => user ? setView('complaints') : setAuthMode('login')} />
           <ActionCard icon="search" title="Find schemes" text="Search verified public schemes and eligibility criteria." onClick={() => setView('schemes')} />
+          {user?.role === 'citizen' && <ActionCard icon="file" title="Track scheme applications" text="View your CivicAI application references, review status, and requests for information." onClick={() => setView('applications')} />}
           <ActionCard icon="grid" title="Government services" text="Find service requirements, departments, and application instructions." onClick={() => user ? setView('services') : setAuthMode('login')} />
           <ActionCard icon="pin" title="Track progress" text="Track a complaint using its unique tracking number." onClick={() => setView('complaints')} />
           <ActionCard icon="spark" title="AI complaint intelligence" text="Try classification with a fictional, non-sensitive example." onClick={() => setView('intelligence')} />
@@ -967,7 +988,220 @@ function ServiceDetailModal({ service, onClose }) {
   )
 }
 
-function Schemes({ toast }) {
+function SchemeApplications({ token, user, setAuthMode, toast }) {
+  const isCitizen = user?.role === 'citizen'
+  const isOfficer = user?.role === 'officer'
+  const isAdmin = user?.role === 'admin'
+  const [applications, setApplications] = useState([])
+  const [officers, setOfficers] = useState([])
+  const [statusFilter, setStatusFilter] = useState('')
+  const [selectedId, setSelectedId] = useState(null)
+  const [selected, setSelected] = useState(null)
+  const [history, setHistory] = useState([])
+  const [assignedOfficerId, setAssignedOfficerId] = useState('')
+  const [officerRemark, setOfficerRemark] = useState('')
+  const [informationRequest, setInformationRequest] = useState('')
+  const [internalRemark, setInternalRemark] = useState('')
+  const [citizenResponse, setCitizenResponse] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [detailsLoading, setDetailsLoading] = useState(false)
+  const [actionLoading, setActionLoading] = useState(false)
+  const [error, setError] = useState('')
+  const detailsRequest = useRef(0)
+
+  const loadApplications = useCallback(async () => {
+    if (!token) return
+    setLoading(true)
+    setError('')
+    try {
+      let endpoint = '/scheme-applications/'
+      let params
+      if (isOfficer) endpoint = '/scheme-applications/officer/assigned'
+      if (isAdmin) {
+        endpoint = '/scheme-applications/admin'
+        params = statusFilter ? { status: statusFilter } : undefined
+      }
+      const response = await api.get(endpoint, { params })
+      setApplications(response.data)
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to load scheme applications.')
+    } finally {
+      setLoading(false)
+    }
+  }, [isAdmin, isOfficer, statusFilter, token])
+
+  async function openApplication(applicationId) {
+    const requestId = detailsRequest.current + 1
+    detailsRequest.current = requestId
+    setSelectedId(applicationId)
+    setSelected(null)
+    setHistory([])
+    setError('')
+    setDetailsLoading(true)
+    try {
+      const [applicationResponse, historyResponse] = await Promise.all([
+        api.get(`/scheme-applications/${applicationId}`),
+        api.get(`/scheme-applications/${applicationId}/history`),
+      ])
+      if (requestId !== detailsRequest.current) return
+      setSelected(applicationResponse.data)
+      setHistory(historyResponse.data)
+      setAssignedOfficerId(applicationResponse.data.assigned_officer_id ? String(applicationResponse.data.assigned_officer_id) : '')
+    } catch (requestError) {
+      if (requestId !== detailsRequest.current) return
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to load application details.')
+    } finally {
+      if (requestId === detailsRequest.current) setDetailsLoading(false)
+    }
+  }
+
+  function closeApplication() {
+    detailsRequest.current += 1
+    setSelectedId(null)
+    setSelected(null)
+    setHistory([])
+    setDetailsLoading(false)
+  }
+
+  useEffect(() => {
+    if (token) {
+      const timer = setTimeout(() => loadApplications(), 0)
+      return () => clearTimeout(timer)
+    }
+  }, [loadApplications, token])
+
+  useEffect(() => {
+    if (token && isAdmin) {
+      api.get('/scheme-applications/admin/officers')
+        .then(response => setOfficers(response.data))
+        .catch(() => setError('Unable to load the officer assignment list.'))
+    }
+  }, [isAdmin, token])
+
+  useEffect(() => {
+    return () => {
+      detailsRequest.current += 1
+    }
+  }, [])
+
+  async function refreshSelected() {
+    await loadApplications()
+    if (selectedId !== null) await openApplication(selectedId)
+  }
+
+  async function runAction(request, successMessage) {
+    setActionLoading(true)
+    setError('')
+    try {
+      await request()
+      toast(successMessage)
+      await refreshSelected()
+      setOfficerRemark('')
+      setInformationRequest('')
+      setInternalRemark('')
+      setCitizenResponse('')
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to update the application.')
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  if (!token || !user) {
+    return <div className="content empty-state"><span className="empty-icon"><Icon name="file" size={28} /></span><h2>Sign in to track scheme applications</h2><p>Your CivicAI tracking records are private to your account.</p><button className="primary-button" onClick={() => setAuthMode('login')}>Sign in</button></div>
+  }
+
+  const roleHeading = isOfficer ? 'Assigned scheme reviews' : isAdmin ? 'Scheme application monitor' : 'My scheme applications'
+  const roleDescription = isOfficer
+    ? 'Only applications assigned to your officer account appear here.'
+    : isAdmin
+      ? 'Monitor tracking records and assign submitted applications to active officers.'
+      : 'Review your CivicAI tracking references, status history, and information requests.'
+
+  return (
+    <div className="content applications-content">
+      <section className="applications-intro">
+        <div><span className="card-kicker">Scheme application tracking</span><h2>{roleHeading}</h2><p>{roleDescription}</p></div>
+        <p className="application-disclaimer">CivicAI tracks review status; it does not file an application with an external government portal. Do not upload documents or share account credentials here.</p>
+      </section>
+      {isAdmin && <label className="application-filter">Filter by status<select value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="">All statuses</option>{Object.entries(applicationStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}
+      {error && <div className="classification-error" role="alert">{error}</div>}
+      <div className="application-layout">
+        <section className="application-list" aria-label="Scheme applications">
+          <div className="section-heading"><div><span className="card-kicker">{applications.length} records</span><h2>Applications</h2></div><button className="text-button" onClick={loadApplications} disabled={loading}>{loading ? 'Loading…' : 'Refresh'}</button></div>
+          {loading ? <div className="loading">Loading applications…</div> : applications.length === 0 ? <div className="empty-inline"><p>No scheme applications found.</p></div> : applications.map(application => (
+            <button type="button" className={selectedId === application.id ? 'application-row selected' : 'application-row'} key={application.id} onClick={() => openApplication(application.id)}>
+              <span><strong>{application.scheme_name}</strong><small>{application.reference_number}</small></span>
+              <span className={`application-status status-${application.status.toLowerCase()}`}>{applicationStatusLabels[application.status]}</span>
+            </button>
+          ))}
+        </section>
+
+        <section className="application-detail-panel" aria-live="polite">
+          {detailsLoading ? <div className="loading">Loading application details…</div> : !selected ? <div className="empty-inline"><p>Select an application to view its timeline and available actions.</p></div> : (
+            <>
+              <button className="text-button application-back-button" onClick={closeApplication}>All applications</button>
+              <div className="application-detail-heading"><div><span className="card-kicker">{selected.reference_number}</span><h2>{selected.scheme_name}</h2></div><span className={`application-status status-${selected.status.toLowerCase()}`}>{applicationStatusLabels[selected.status]}</span></div>
+              <p className="application-dates">Created {new Date(selected.created_at).toLocaleString()}{selected.submitted_at ? ` · Submitted ${new Date(selected.submitted_at).toLocaleString()}` : ''}</p>
+
+              {isCitizen && selected.status === 'DRAFT' && <button className="primary-button" disabled={actionLoading} onClick={() => runAction(() => api.post(`/scheme-applications/${selected.id}/submit`), 'Tracking record submitted.')}>{actionLoading ? 'Submitting…' : 'Submit tracking record'}</button>}
+
+              {isAdmin && selected.status !== 'DRAFT' && !['APPROVED', 'REJECTED'].includes(selected.status) && (
+                <form className="application-action-form" onSubmit={event => { event.preventDefault(); if (assignedOfficerId) runAction(() => api.post(`/scheme-applications/${selected.id}/assign`, { officer_id: Number(assignedOfficerId) }), 'Application assigned.') }}>
+                  <label>Assign to active officer<select value={assignedOfficerId} onChange={event => setAssignedOfficerId(event.target.value)} required><option value="">Choose an officer</option>{officers.map(officer => <option key={officer.id} value={officer.id}>{officer.name}{officer.department_name ? ` · ${officer.department_name}` : ''}</option>)}</select></label>
+                  <button className="secondary-button" type="submit" disabled={actionLoading || !assignedOfficerId || Number(assignedOfficerId) === selected.assigned_officer_id}>{actionLoading ? 'Saving…' : 'Assign application'}</button>
+                </form>
+              )}
+
+              {isOfficer && selected.status === 'SUBMITTED' && (
+                <div className="application-action-form"><label>Review remark<textarea value={officerRemark} onChange={event => setOfficerRemark(event.target.value)} maxLength="2000" required /></label><button className="primary-button" disabled={actionLoading || !officerRemark.trim()} onClick={() => runAction(() => api.patch(`/scheme-applications/${selected.id}/status`, { status: 'UNDER_REVIEW', remark: officerRemark }), 'Review started.')}>Start review</button></div>
+              )}
+
+              {(isOfficer || isAdmin) && selected.status === 'UNDER_REVIEW' && (
+                <div className="application-review-tools">
+                  <label>Internal officer remark<textarea value={officerRemark} onChange={event => setOfficerRemark(event.target.value)} maxLength="2000" placeholder="Visible to assigned officers and administrators" /></label>
+                  <label>Information request for citizen<textarea value={informationRequest} onChange={event => setInformationRequest(event.target.value)} maxLength="4000" placeholder="Describe what is needed; do not request document uploads." /></label>
+                  <label>Internal note for information request<textarea value={internalRemark} onChange={event => setInternalRemark(event.target.value)} maxLength="2000" /></label>
+                  <div className="application-action-buttons">
+                    <button className="secondary-button" disabled={actionLoading || !informationRequest.trim()} onClick={() => runAction(() => api.post(`/scheme-applications/${selected.id}/additional-information`, { message: informationRequest, internal_remark: internalRemark || null }), 'Information request sent.')}>Request information</button>
+                    <button className="primary-button" disabled={actionLoading || !officerRemark.trim()} onClick={() => runAction(() => api.patch(`/scheme-applications/${selected.id}/status`, { status: 'APPROVED', remark: officerRemark }), 'Application approved.')}>Approve</button>
+                    <button className="danger-button" disabled={actionLoading || !officerRemark.trim()} onClick={() => runAction(() => api.patch(`/scheme-applications/${selected.id}/status`, { status: 'REJECTED', remark: officerRemark }), 'Application rejected.')}>Reject</button>
+                  </div>
+                </div>
+              )}
+
+              {isCitizen && selected.status === 'ADDITIONAL_INFORMATION_REQUIRED' && (
+                <form className="application-action-form" onSubmit={event => { event.preventDefault(); runAction(() => api.post(`/scheme-applications/${selected.id}/additional-information/response`, { message: citizenResponse }), 'Your response was added to the tracking record.') }}>
+                  <p className="application-request-message">{history.filter(entry => entry.event_type === 'additional_information_requested').slice(-1)[0]?.public_message || 'Additional information was requested.'}</p>
+                  <label>Your response<textarea value={citizenResponse} onChange={event => setCitizenResponse(event.target.value)} maxLength="4000" required placeholder="Provide only the requested information. Do not include passwords or upload documents." /></label>
+                  <button className="primary-button" type="submit" disabled={actionLoading || !citizenResponse.trim()}>{actionLoading ? 'Sending…' : 'Send response'}</button>
+                </form>
+              )}
+
+              <div className="application-timeline">
+                <h3>Tracking timeline</h3>
+                {history.map(entry => (
+                  <article className="application-timeline-entry" key={entry.id}>
+                    <span className="timeline-marker"></span>
+                    <div><strong>{entry.event_type === 'status_updated' ? applicationStatusLabels[entry.to_status] : applicationEventLabels[entry.event_type]}</strong><small>{new Date(entry.created_at).toLocaleString()}</small>
+                      {entry.public_message && <p>{entry.public_message}</p>}
+                      {(isOfficer || isAdmin) && entry.internal_remark && <p className="internal-remark">{entry.internal_remark}</p>}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
+      </div>
+    </div>
+  )
+}
+
+function Schemes({ token, setAuthMode, setView, toast }) {
   const [schemes, setSchemes] = useState([])
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(true)
@@ -1007,7 +1241,7 @@ function Schemes({ toast }) {
       <div className="section-heading scheme-heading"><div><span className="card-kicker">Available services</span><h2>Government schemes</h2></div><span className="result-count">{schemes.length} results</span></div>
       {loading ? <div className="loading">Loading schemes…</div> : schemes.length === 0 ? <div className="empty-inline"><p>No schemes matched your search.</p></div> :
         <div className="scheme-grid">{schemes.map(scheme => <SchemeCard key={scheme.id} scheme={scheme} onOpen={() => setSelected(scheme)} />)}</div>}
-      {selected && <SchemeModal scheme={selected} onClose={() => setSelected(null)} />}
+      {selected && <SchemeModal scheme={selected} token={token} setAuthMode={setAuthMode} setView={setView} toast={toast} onClose={() => setSelected(null)} />}
     </div>
   )
 }
@@ -1023,11 +1257,39 @@ function SchemeCard({ scheme, onOpen }) {
   )
 }
 
-function SchemeModal({ scheme, onClose }) {
+function SchemeModal({ scheme, token, setAuthMode, setView, toast, onClose }) {
   const [profile, setProfile] = useState({ age: '', annual_income: '', state: '', gender: '', category: '' })
   const [assessment, setAssessment] = useState(null)
   const [assessmentError, setAssessmentError] = useState('')
   const [assessing, setAssessing] = useState(false)
+  const [trackingApplicationId, setTrackingApplicationId] = useState(null)
+  const [trackingLoading, setTrackingLoading] = useState(false)
+  const [trackingError, setTrackingError] = useState('')
+
+  async function startApplicationTracking() {
+    if (!token) {
+      setAuthMode('login')
+      return
+    }
+    setTrackingLoading(true)
+    setTrackingError('')
+    try {
+      let applicationId = trackingApplicationId
+      if (applicationId === null) {
+        const created = await api.post('/scheme-applications/', { scheme_id: scheme.id })
+        applicationId = created.data.id
+        setTrackingApplicationId(applicationId)
+      }
+      await api.post(`/scheme-applications/${applicationId}/submit`)
+      toast('CivicAI application tracking started.')
+      setView('applications')
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setTrackingError(typeof detail === 'string' ? detail : 'Unable to start application tracking.')
+    } finally {
+      setTrackingLoading(false)
+    }
+  }
 
   async function assessEligibility(event) {
     event.preventDefault()
@@ -1073,6 +1335,14 @@ function SchemeModal({ scheme, onClose }) {
           </form>
           {assessmentError && <div className="classification-error" role="alert">{assessmentError}</div>}
           {assessment && <div className="eligibility-result"><strong>{assessment.assessment.replaceAll('_', ' ')}</strong><p>{assessment.application_guidance}</p><small>{assessment.disclaimer}</small>{assessment.missing_criteria.length > 0 && <p><b>Missing or unconfirmed:</b> {assessment.missing_criteria.join(', ')}</p>}</div>}
+        </div>
+        <div className="application-tracking-start">
+          <strong>Track your progress with CivicAI</strong>
+          <p>This creates a CivicAI tracking record only. It does not submit an application to the government scheme portal.</p>
+          <button className="secondary-button" type="button" onClick={startApplicationTracking} disabled={trackingLoading}>
+            {trackingLoading ? 'Starting…' : trackingApplicationId ? 'Submit tracking record' : 'Start application tracking'}
+          </button>
+          {trackingError && <div className="classification-error" role="alert">{trackingError}</div>}
         </div>
         <a className="primary-button" href={scheme.source_url} target="_blank" rel="noreferrer">Visit official source <Icon name="arrow" size={17} /></a>
       </article>
