@@ -14,6 +14,8 @@ from app.models import (
     Notification,
     SchemeUpdateHistory,
     SchemeApplication,
+    SchemeApplicationDocument,
+    SchemeApplicationDocumentHistory,
     SchemeApplicationHistory,
 )
 
@@ -314,6 +316,78 @@ class MigrationContractTests(unittest.TestCase):
         self.assertEqual(SchemeApplication.__tablename__, "scheme_applications")
         self.assertEqual(
             SchemeApplicationHistory.__tablename__, "scheme_application_history"
+        )
+
+    def test_day18_migration_matches_private_document_models(self) -> None:
+        migration = (
+            BACKEND_ROOT / "migrations" / "day18_document_management.sql"
+        ).read_text(encoding="utf-8").lower()
+        document_columns = {
+            column.name
+            for column in Base.metadata.tables[
+                "scheme_application_documents"
+            ].columns
+        }
+        history_columns = {
+            column.name
+            for column in Base.metadata.tables[
+                "scheme_application_document_history"
+            ].columns
+        }
+        self.assertTrue(
+            {
+                "application_id",
+                "uploaded_by_user_id",
+                "replaces_document_id",
+                "storage_key",
+                "document_type",
+                "file_extension",
+                "mime_type",
+                "size_bytes",
+                "status",
+                "security_scan_status",
+                "review_remark",
+                "reviewed_by_user_id",
+                "created_at",
+                "updated_at",
+            }.issubset(document_columns)
+        )
+        self.assertTrue(
+            {
+                "document_id",
+                "actor_user_id",
+                "event_type",
+                "from_status",
+                "to_status",
+                "related_document_id",
+                "remark",
+                "created_at",
+            }.issubset(history_columns)
+        )
+        self.assertIn(
+            "create table if not exists scheme_application_documents",
+            migration,
+        )
+        self.assertIn(
+            "create table if not exists scheme_application_document_history",
+            migration,
+        )
+        self.assertIn("ck_scheme_application_documents_status", migration)
+        self.assertIn("ck_scheme_application_documents_scan_status", migration)
+        self.assertIn("ck_scheme_application_documents_positive_size", migration)
+        self.assertIn(
+            "ck_scheme_application_document_history_event_type",
+            migration,
+        )
+        self.assertIn("unique (replaces_document_id)", migration)
+        self.assertIn("on delete cascade", migration)
+        self.assertEqual(
+            SchemeApplicationDocument.__tablename__,
+            "scheme_application_documents",
+        )
+        self.assertEqual(
+            SchemeApplicationDocumentHistory.__tablename__,
+            "scheme_application_document_history",
         )
 
 

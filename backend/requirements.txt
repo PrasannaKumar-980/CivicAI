@@ -34,6 +34,7 @@ pydantic_core==2.50.5
 PyJWT==2.15.1
 python-dotenv==1.2.4
 python-jose==3.5.0
+python-multipart==0.0.20
 PyYAML==6.0.4
 requests==2.34.2
 rsa==4.9.1

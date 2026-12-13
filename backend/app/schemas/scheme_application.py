@@ -36,6 +36,7 @@ class SchemeApplicationResponse(BaseModel):
     reference_number: str
     scheme_id: int
     scheme_name: str
+    required_documents: list[str]
     status: ApplicationStatus
     assigned_officer_id: int | None
     submitted_at: datetime | None

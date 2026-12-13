@@ -1,6 +1,7 @@
 backend/venv/
 backend/.env
 backend/chroma_db/
+backend/private_documents/
 backend/__pycache__/
 backend/**/__pycache__/
 *.py[cod]

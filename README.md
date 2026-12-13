@@ -178,9 +178,9 @@ CivicAI can create a tracking record for an active scheme, record its
 submission-for-review date, provide an authorized officer review workflow, and
 show an append-only event timeline. A CivicAI tracking record does **not**
 submit an application to an external government portal or determine official
-eligibility. Scheme application records do not accept document uploads or
-collect applicant profile fields. A citizen's response to an information
-request is visible only to that citizen, the assigned officer, and admins.
+eligibility. Application tracking does not collect applicant profile fields.
+A citizen's response to an information request is visible only to that citizen,
+the assigned officer, and admins.
 
 - `POST /api/v1/scheme-applications/` creates a citizen-owned draft using only
   `scheme_id`; `POST /api/v1/scheme-applications/{id}/submit` submits that
@@ -210,6 +210,59 @@ applicant responses or internal remarks. No application content is sent to AI.
 Apply `backend/migrations/day17_scheme_application_tracking.sql` after the
 existing user, scheme, and notification migrations. `python create_tables.py`
 creates the current schema for a new database.
+
+## Scheme application documents
+
+The document module accepts supporting files only for an existing, non-final
+scheme application. It stores files in a private local directory outside the
+frontend's public assets; API responses never include storage keys or paths.
+Citizens can access their own files, officers only files for assigned
+applications, and admins can monitor document metadata and activity. Withdrawn
+files remain in private storage for audit history and are not downloadable.
+
+Uploads are limited to PDF, PNG, and JPEG files, with extension, declared MIME
+type, and file signature checked. The default maximum is 10 MiB and can be
+changed up to 50 MiB with `DOCUMENT_MAX_UPLOAD_SIZE_BYTES`. Configure
+`DOCUMENT_STORAGE_PATH` to a private, non-public filesystem directory. New
+files use random server-generated storage keys; client filenames are not
+stored. Deployments should protect the storage volume with their platform's
+encryption and backup controls.
+
+Malware scanning is configurable using `DOCUMENT_SCANNER_COMMAND`. For example,
+set it to `clamscan --no-summary` when ClamAV is installed. The command receives
+a temporary private file path as its final argument; exit code 0 means the
+scanner reported clean, 1 means infected, and other outcomes or timeouts are
+treated as scan errors. The command is launched without a shell and must run in
+a trusted private environment. Operators should use a trusted on-prem scanner;
+do not configure an external service without privacy approval. With no scanner
+configured, accepted uploads are marked `PENDING_REVIEW` / `NOT_CONFIGURED`;
+scan errors are marked `PENDING_REVIEW` / `ERROR`. Neither state means
+malware-free. The UI displays this warning. Infected files are rejected and
+are not persisted.
+
+- `POST /api/v1/scheme-applications/{application_id}/documents` uploads a
+  document using multipart fields `file` and `document_type`; optionally set
+  `replaces_document_id` to replace a rejected document.
+- `GET /api/v1/scheme-applications/{application_id}/documents` lists authorized
+  document metadata; `GET .../{document_id}` retrieves one metadata record.
+- `GET .../{document_id}/download` streams the file only after application
+  ownership/assignment authorization, as an attachment with `no-store` and
+  `nosniff` headers.
+- `POST .../{document_id}/withdraw` withdraws an eligible citizen-owned
+  document. `POST .../{document_id}/review` lets an assigned officer or admin
+  verify or reject an unreviewed document; rejection requires a reason.
+- `GET .../{document_id}/history` returns document upload, download, review,
+  replacement, and withdrawal events.
+- Admin-only `GET /api/v1/scheme-applications/admin/documents`,
+  `/admin/documents/statistics`, and `/admin/documents/activity` provide
+  paginated metadata, counts, and recent audit events.
+
+Document states are `UPLOADED`, `PENDING_REVIEW`, `VERIFIED`, `REJECTED`, and
+`WITHDRAWN`. Only rejected documents may be replaced; verified and withdrawn
+documents cannot be changed. Application decisions are terminal for document
+uploads and reviews. Apply
+`backend/migrations/day18_document_management.sql` after Day 17. New databases
+include the document tables through `python create_tables.py`.
 
 ## Gemini service
 

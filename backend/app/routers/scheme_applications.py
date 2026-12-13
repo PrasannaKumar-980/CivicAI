@@ -50,6 +50,7 @@ def _application_response(
         reference_number=application.reference_number,
         scheme_id=application.scheme_id,
         scheme_name=application.scheme.name,
+        required_documents=application.scheme.required_documents,
         status=application.status,
         assigned_officer_id=application.assigned_officer_id,
         submitted_at=application.submitted_at,

@@ -1003,6 +1003,8 @@ function SchemeApplications({ token, user, setAuthMode, toast }) {
   const [informationRequest, setInformationRequest] = useState('')
   const [internalRemark, setInternalRemark] = useState('')
   const [citizenResponse, setCitizenResponse] = useState('')
+  const [documentStats, setDocumentStats] = useState(null)
+  const [documentActivity, setDocumentActivity] = useState([])
   const [loading, setLoading] = useState(false)
   const [detailsLoading, setDetailsLoading] = useState(false)
   const [actionLoading, setActionLoading] = useState(false)
@@ -1030,6 +1032,20 @@ function SchemeApplications({ token, user, setAuthMode, toast }) {
       setLoading(false)
     }
   }, [isAdmin, isOfficer, statusFilter, token])
+
+  const loadDocumentOverview = useCallback(async () => {
+    if (!token || !isAdmin) return
+    try {
+      const [statisticsResponse, activityResponse] = await Promise.all([
+        api.get('/scheme-applications/admin/documents/statistics'),
+        api.get('/scheme-applications/admin/documents/activity', { params: { limit: 10 } }),
+      ])
+      setDocumentStats(statisticsResponse.data)
+      setDocumentActivity(activityResponse.data)
+    } catch {
+      setError('Unable to load document monitoring information.')
+    }
+  }, [isAdmin, token])
 
   async function openApplication(applicationId) {
     const requestId = detailsRequest.current + 1
@@ -1081,6 +1097,13 @@ function SchemeApplications({ token, user, setAuthMode, toast }) {
   }, [isAdmin, token])
 
   useEffect(() => {
+    if (token && isAdmin) {
+      const timer = setTimeout(loadDocumentOverview, 0)
+      return () => clearTimeout(timer)
+    }
+  }, [isAdmin, loadDocumentOverview, token])
+
+  useEffect(() => {
     return () => {
       detailsRequest.current += 1
     }
@@ -1125,10 +1148,25 @@ function SchemeApplications({ token, user, setAuthMode, toast }) {
     <div className="content applications-content">
       <section className="applications-intro">
         <div><span className="card-kicker">Scheme application tracking</span><h2>{roleHeading}</h2><p>{roleDescription}</p></div>
-        <p className="application-disclaimer">CivicAI tracks review status; it does not file an application with an external government portal. Do not upload documents or share account credentials here.</p>
+        <p className="application-disclaimer">CivicAI tracks review status; it does not file an application with an external government portal. Upload only documents requested for this scheme, and never share account passwords.</p>
       </section>
       {isAdmin && <label className="application-filter">Filter by status<select value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="">All statuses</option>{Object.entries(applicationStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}
       {error && <div className="classification-error" role="alert">{error}</div>}
+      {isAdmin && documentStats && (
+        <section className="document-admin-overview">
+          <div className="section-heading"><div><span className="card-kicker">Private uploads</span><h2>Document monitoring</h2></div><div><span>{documentStats.total_documents} documents</span><button className="text-button" onClick={loadDocumentOverview}>Refresh</button></div></div>
+          <div className="document-stat-grid">
+            {Object.entries(documentStats.status_counts).map(([status, count]) => <div key={status}><strong>{count}</strong><span>{status.replaceAll('_', ' ').toLowerCase()}</span></div>)}
+          </div>
+          <p className="document-security-note">Security scan states: {Object.entries(documentStats.security_scan_counts).map(([status, count]) => `${status.replaceAll('_', ' ').toLowerCase()}: ${count}`).join(' · ')}</p>
+          <h3>Recent document activity</h3>
+          {documentActivity.length === 0 ? <p>No document activity recorded.</p> : (
+            <ul className="document-activity-list">
+              {documentActivity.map(event => <li key={event.id}><strong>{event.event_type.replaceAll('_', ' ')}</strong><span>{event.document_type} · {event.application_reference_number} · actor #{event.actor_user_id}</span><small>{new Date(event.created_at).toLocaleString()}</small></li>)}
+            </ul>
+          )}
+        </section>
+      )}
       <div className="application-layout">
         <section className="application-list" aria-label="Scheme applications">
           <div className="section-heading"><div><span className="card-kicker">{applications.length} records</span><h2>Applications</h2></div><button className="text-button" onClick={loadApplications} disabled={loading}>{loading ? 'Loading…' : 'Refresh'}</button></div>
@@ -1163,7 +1201,7 @@ function SchemeApplications({ token, user, setAuthMode, toast }) {
               {(isOfficer || isAdmin) && selected.status === 'UNDER_REVIEW' && (
                 <div className="application-review-tools">
                   <label>Internal officer remark<textarea value={officerRemark} onChange={event => setOfficerRemark(event.target.value)} maxLength="2000" placeholder="Visible to assigned officers and administrators" /></label>
-                  <label>Information request for citizen<textarea value={informationRequest} onChange={event => setInformationRequest(event.target.value)} maxLength="4000" placeholder="Describe what is needed; do not request document uploads." /></label>
+                  <label>Information request for citizen<textarea value={informationRequest} onChange={event => setInformationRequest(event.target.value)} maxLength="4000" placeholder="Describe what is needed; citizens can upload supporting documents in the private document section." /></label>
                   <label>Internal note for information request<textarea value={internalRemark} onChange={event => setInternalRemark(event.target.value)} maxLength="2000" /></label>
                   <div className="application-action-buttons">
                     <button className="secondary-button" disabled={actionLoading || !informationRequest.trim()} onClick={() => runAction(() => api.post(`/scheme-applications/${selected.id}/additional-information`, { message: informationRequest, internal_remark: internalRemark || null }), 'Information request sent.')}>Request information</button>
@@ -1176,10 +1214,12 @@ function SchemeApplications({ token, user, setAuthMode, toast }) {
               {isCitizen && selected.status === 'ADDITIONAL_INFORMATION_REQUIRED' && (
                 <form className="application-action-form" onSubmit={event => { event.preventDefault(); runAction(() => api.post(`/scheme-applications/${selected.id}/additional-information/response`, { message: citizenResponse }), 'Your response was added to the tracking record.') }}>
                   <p className="application-request-message">{history.filter(entry => entry.event_type === 'additional_information_requested').slice(-1)[0]?.public_message || 'Additional information was requested.'}</p>
-                  <label>Your response<textarea value={citizenResponse} onChange={event => setCitizenResponse(event.target.value)} maxLength="4000" required placeholder="Provide only the requested information. Do not include passwords or upload documents." /></label>
+                  <label>Your response<textarea value={citizenResponse} onChange={event => setCitizenResponse(event.target.value)} maxLength="4000" required placeholder="Provide only the requested information. Use the private document section for requested files; never include passwords." /></label>
                   <button className="primary-button" type="submit" disabled={actionLoading || !citizenResponse.trim()}>{actionLoading ? 'Sending…' : 'Send response'}</button>
                 </form>
               )}
+
+              <ApplicationDocuments application={selected} user={user} toast={toast} onDocumentsUpdated={loadDocumentOverview} />
 
               <div className="application-timeline">
                 <h3>Tracking timeline</h3>
@@ -1198,6 +1238,254 @@ function SchemeApplications({ token, user, setAuthMode, toast }) {
         </section>
       </div>
     </div>
+  )
+}
+
+function ApplicationDocuments({ application, user, toast, onDocumentsUpdated }) {
+  const isCitizen = user.role === 'citizen'
+  const canReview = ['officer', 'admin'].includes(user.role)
+  const canChange = isCitizen && !['APPROVED', 'REJECTED'].includes(application.status)
+  const requiredTypes = application.required_documents?.length
+    ? application.required_documents
+    : ['Supporting document']
+  const [documents, setDocuments] = useState([])
+  const [files, setFiles] = useState({})
+  const [replacementFiles, setReplacementFiles] = useState({})
+  const [remarks, setRemarks] = useState({})
+  const [historyById, setHistoryById] = useState({})
+  const [loading, setLoading] = useState(false)
+  const [actionId, setActionId] = useState(null)
+  const [error, setError] = useState('')
+  const documentRequest = useRef(0)
+
+  const loadDocuments = useCallback(async () => {
+    const requestId = documentRequest.current + 1
+    documentRequest.current = requestId
+    setLoading(true)
+    setError('')
+    try {
+      const response = await api.get(`/scheme-applications/${application.id}/documents`)
+      if (requestId !== documentRequest.current) return
+      setDocuments(response.data)
+    } catch (requestError) {
+      if (requestId !== documentRequest.current) return
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to load application documents.')
+    } finally {
+      if (requestId === documentRequest.current) setLoading(false)
+    }
+  }, [application.id])
+
+  useEffect(() => {
+    const timer = setTimeout(loadDocuments, 0)
+    return () => {
+      clearTimeout(timer)
+      documentRequest.current += 1
+    }
+  }, [loadDocuments])
+
+  async function uploadDocument(documentType, file, replacesDocumentId = null) {
+    if (!file) return
+    setActionId(replacesDocumentId || documentType)
+    setError('')
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      formData.append('document_type', documentType)
+      if (replacesDocumentId) formData.append('replaces_document_id', replacesDocumentId)
+      await api.post(`/scheme-applications/${application.id}/documents`, formData)
+      toast('Document uploaded to the private application record.')
+      if (replacesDocumentId) {
+        setReplacementFiles(current => ({ ...current, [replacesDocumentId]: null }))
+      } else {
+        setFiles(current => ({ ...current, [documentType]: null }))
+      }
+      await loadDocuments()
+      await onDocumentsUpdated?.()
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to upload the document.')
+    } finally {
+      setActionId(null)
+    }
+  }
+
+  async function downloadDocument(item) {
+    setActionId(item.id)
+    setError('')
+    try {
+      const response = await api.get(
+        `/scheme-applications/${application.id}/documents/${item.id}/download`,
+        { responseType: 'blob' },
+      )
+      const url = window.URL.createObjectURL(response.data)
+      const link = window.document.createElement('a')
+      link.href = url
+      link.download = `civicai-document-${item.id}${item.file_extension}`
+      window.document.body.appendChild(link)
+      link.click()
+      link.remove()
+      setTimeout(() => window.URL.revokeObjectURL(url), 1000)
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to download the document.')
+    } finally {
+      setActionId(null)
+    }
+  }
+
+  async function withdrawDocument(item) {
+    if (!window.confirm('Withdraw this document from the application?')) return
+    setActionId(item.id)
+    setError('')
+    try {
+      await api.post(
+        `/scheme-applications/${application.id}/documents/${item.id}/withdraw`,
+      )
+      toast('Document withdrawn.')
+      await loadDocuments()
+      await onDocumentsUpdated?.()
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to withdraw the document.')
+    } finally {
+      setActionId(null)
+    }
+  }
+
+  async function reviewDocument(item, status) {
+    const remark = (remarks[item.id] || '').trim()
+    if (status === 'REJECTED' && !remark) return
+    setActionId(item.id)
+    setError('')
+    try {
+      await api.post(
+        `/scheme-applications/${application.id}/documents/${item.id}/review`,
+        { status, remark: remark || null },
+      )
+      toast(status === 'VERIFIED' ? 'Document verified.' : 'Document rejected.')
+      setRemarks(current => ({ ...current, [item.id]: '' }))
+      await loadDocuments()
+      await onDocumentsUpdated?.()
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to update document review.')
+    } finally {
+      setActionId(null)
+    }
+  }
+
+  async function toggleHistory(item) {
+    if (historyById[item.id]) {
+      setHistoryById(current => ({ ...current, [item.id]: null }))
+      return
+    }
+    setError('')
+    try {
+      const response = await api.get(
+        `/scheme-applications/${application.id}/documents/${item.id}/history`,
+      )
+      setHistoryById(current => ({ ...current, [item.id]: response.data }))
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Unable to load document history.')
+    }
+  }
+
+  return (
+    <section className="application-documents">
+      <div className="section-heading">
+        <div><span className="card-kicker">Private files</span><h3>Application documents</h3></div>
+        <button className="text-button" onClick={loadDocuments} disabled={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
+      </div>
+      <p className="document-security-note">PDF, PNG, and JPEG files only (10 MiB default limit). Uploads are stored privately and are available only to you, the assigned officer, and administrators. Upload only documents requested for this scheme.</p>
+      {error && <div className="classification-error" role="alert">{error}</div>}
+      {canChange && (
+        <div className="document-upload-grid">
+          {requiredTypes.map((documentType, index) => (
+            <div className="document-upload-card" key={`${documentType}-${index}`}>
+              <label>
+                {documentType}
+                <input
+                  type="file"
+                  accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+                  onChange={event => setFiles(current => ({ ...current, [documentType]: event.target.files?.[0] || null }))}
+                />
+              </label>
+              <button
+                className="secondary-button"
+                disabled={!files[documentType] || actionId === documentType}
+                onClick={() => uploadDocument(documentType, files[documentType])}
+              >
+                {actionId === documentType ? 'Uploading…' : 'Upload document'}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {loading ? <div className="loading">Loading documents…</div> : documents.length === 0 ? (
+        <div className="empty-inline"><p>No documents have been uploaded for this application.</p></div>
+      ) : (
+        <div className="document-list">
+          {documents.map(item => (
+            <article className="document-card" key={item.id}>
+              <div className="document-card-heading">
+                <div><strong>{item.document_type}</strong><small>{item.file_extension.toUpperCase()} · {(item.size_bytes / 1024).toFixed(1)} KB · {new Date(item.created_at).toLocaleString()}</small></div>
+                <span className={`application-status status-${item.status.toLowerCase()}`}>{item.status.replaceAll('_', ' ')}</span>
+              </div>
+              {item.security_scan_status === 'NOT_CONFIGURED' && <p className="document-security-warning">No malware scanner is configured. This file is pending security review and is not certified malware-free.</p>}
+              {item.security_scan_status === 'ERROR' && <p className="document-security-warning">The configured scanner could not complete. This file is not certified malware-free.</p>}
+              {item.security_scan_status === 'CLEAN' && <p className="document-security-note">The configured scanner reported clean; officer document verification is separate.</p>}
+              {item.review_remark && <p className={item.status === 'REJECTED' ? 'document-rejection-reason' : 'document-security-note'}>{item.status === 'REJECTED' ? 'Reason: ' : 'Review note: '}{item.review_remark}</p>}
+              {item.replaces_document_id && <small>Replacement for document #{item.replaces_document_id}</small>}
+              <div className="document-actions">
+                {item.status !== 'WITHDRAWN' && <button className="text-button" disabled={actionId === item.id} onClick={() => downloadDocument(item)}>Download</button>}
+                <button className="text-button" onClick={() => toggleHistory(item)}>{historyById[item.id] ? 'Hide history' : 'History'}</button>
+                {canChange && ['UPLOADED', 'PENDING_REVIEW', 'REJECTED'].includes(item.status) && <button className="text-button danger-text" disabled={actionId === item.id} onClick={() => withdrawDocument(item)}>Withdraw</button>}
+              </div>
+              {canChange && item.status === 'REJECTED' && (
+                <div className="document-replacement">
+                  <label>Choose a replacement file
+                    <input
+                      type="file"
+                      accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+                      onChange={event => setReplacementFiles(current => ({ ...current, [item.id]: event.target.files?.[0] || null }))}
+                    />
+                  </label>
+                  <button
+                    className="secondary-button"
+                    disabled={!replacementFiles[item.id] || actionId === item.id}
+                    onClick={() => uploadDocument(item.document_type, replacementFiles[item.id], item.id)}
+                  >
+                    {actionId === item.id ? 'Uploading…' : 'Replace rejected document'}
+                  </button>
+                </div>
+              )}
+              {canReview && ['UPLOADED', 'PENDING_REVIEW'].includes(item.status) && (
+                <div className="document-review">
+                  <label>Review remark
+                    <textarea
+                      value={remarks[item.id] || ''}
+                      maxLength="2000"
+                      onChange={event => setRemarks(current => ({ ...current, [item.id]: event.target.value }))}
+                    />
+                  </label>
+                  <div className="document-actions">
+                    <button className="secondary-button" disabled={actionId === item.id} onClick={() => reviewDocument(item, 'VERIFIED')}>Verify</button>
+                    <button className="danger-button" disabled={actionId === item.id || !(remarks[item.id] || '').trim()} onClick={() => reviewDocument(item, 'REJECTED')}>Reject</button>
+                  </div>
+                </div>
+              )}
+              {historyById[item.id] && (
+                <ol className="document-history">
+                  {historyById[item.id].map(event => <li key={event.id}><strong>{event.event_type.replaceAll('_', ' ')}</strong><span>{event.from_status && `${event.from_status} → `}{event.to_status || ''}</span>{event.remark && <p>{event.remark}</p>}<small>{new Date(event.created_at).toLocaleString()}</small></li>)}
+                </ol>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
   )
 }
 

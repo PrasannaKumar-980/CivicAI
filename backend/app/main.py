@@ -15,6 +15,7 @@ from app.routers import (
     notifications,
     schemes,
     scheme_applications,
+    scheme_application_documents,
     users,
 )
 
@@ -84,6 +85,11 @@ app.include_router(
     scheme_applications.router,
     prefix=f"{settings.API_PREFIX}/scheme-applications",
     tags=["Scheme Applications"],
+)
+app.include_router(
+    scheme_application_documents.router,
+    prefix=f"{settings.API_PREFIX}/scheme-applications",
+    tags=["Scheme Application Documents"],
 )
 app.include_router(
     government_services.router,

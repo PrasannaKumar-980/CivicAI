@@ -12,6 +12,8 @@ from app.models import (
     SchemeUpdateHistory,
     SchemeApplication,
     SchemeApplicationHistory,
+    SchemeApplicationDocument,
+    SchemeApplicationDocumentHistory,
     User,
 )
 

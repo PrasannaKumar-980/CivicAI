@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,11 +31,27 @@ class Settings(BaseSettings):
             "Other": "General Public Services Department",
         }
     )
+    DOCUMENT_STORAGE_PATH: Path = (
+        Path(__file__).resolve().parents[2] / "private_documents"
+    )
+    DOCUMENT_MAX_UPLOAD_SIZE_BYTES: int = Field(
+        default=10 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024
+    )
+    DOCUMENT_SCANNER_COMMAND: str = ""
+    DOCUMENT_SCANNER_TIMEOUT_SECONDS: int = Field(default=30, ge=1, le=300)
 
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[2] / ".env",
         extra="ignore",
     )
+
+    @field_validator("DOCUMENT_STORAGE_PATH", mode="before")
+    @classmethod
+    def resolve_storage_path(cls, value: Path | str) -> Path:
+        value = Path(value)
+        if not value.is_absolute():
+            return Path(__file__).resolve().parents[2] / value
+        return value
 
 
 settings = Settings()
