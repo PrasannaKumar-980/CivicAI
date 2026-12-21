@@ -8,6 +8,11 @@ from app.core.database import Base
 from app.models import Department, GovernmentService, User
 from app.routers.government_services import list_services
 from app.schemas.government_service import DepartmentCreate, ServiceCreate
+from app.services.service_seed import (
+    DEFAULT_DEPARTMENTS,
+    DEFAULT_GOVERNMENT_SERVICES,
+    seed_default_services,
+)
 
 
 class GovernmentServiceTests(unittest.TestCase):
@@ -122,6 +127,26 @@ class GovernmentServiceTests(unittest.TestCase):
             ServiceCreate(**{**payload, "source_url": "http://example.test"})
         with self.assertRaises(ValidationError):
             ServiceCreate(**{**payload, "required_documents": ["  "]})
+
+    def test_seed_default_services_is_idempotent(self) -> None:
+        departments, services = seed_default_services(self.session)
+        self.assertEqual(len(departments), len(DEFAULT_DEPARTMENTS))
+        self.assertEqual(len(services), len(DEFAULT_GOVERNMENT_SERVICES))
+
+        second_departments, second_services = seed_default_services(self.session)
+        self.assertEqual(second_departments, [])
+        self.assertEqual(second_services, [])
+
+        visible = list_services(
+            q=None,
+            category=None,
+            department_id=None,
+            offset=0,
+            limit=100,
+            db=self.session,
+            _current_user=self.citizen,
+        )
+        self.assertEqual(len(visible), len(DEFAULT_GOVERNMENT_SERVICES) + 1)
 
 
 if __name__ == "__main__":

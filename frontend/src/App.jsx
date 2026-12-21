@@ -1,10 +1,45 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import axios from 'axios'
 import './App.css'
+import { TRANSLATIONS } from './i18n/translations'
+import {
+  FALLBACK_SCHEMES_CATALOG,
+  NOTICE_UPDATES,
+  QUICK_CATEGORY_TAGS,
+  SCHEME_CATEGORIES,
+  evaluateLocalEligibility,
+  getSchemeLocalized,
+} from './data/schemesCatalog'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1'
 
 const api = axios.create({ baseURL: API_URL })
+
+let currentAuthToken = localStorage.getItem('civicai_token')
+
+function readStoredUser() {
+  const saved = localStorage.getItem('civicai_user')
+  if (!saved) return null
+  try {
+    const parsed = JSON.parse(saved)
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    localStorage.removeItem('civicai_user')
+    localStorage.removeItem('civicai_token')
+    currentAuthToken = null
+    return null
+  }
+}
+
+api.interceptors.request.use(config => {
+  if (currentAuthToken) {
+    config.headers = config.headers || {}
+    config.headers.Authorization = `Bearer ${currentAuthToken}`
+  } else if (config.headers?.Authorization) {
+    delete config.headers.Authorization
+  }
+  return config
+})
 
 function Icon({ name, size = 20 }) {
   const paths = {
@@ -72,19 +107,38 @@ const serviceRequestEventLabels = {
 }
 
 function App() {
-  const [token, setToken] = useState(() => localStorage.getItem('civicai_token'))
-  const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem('civicai_user')
-    return saved ? JSON.parse(saved) : null
-  })
+  const [token, setToken] = useState(() => currentAuthToken)
+  const [user, setUser] = useState(readStoredUser)
   const [activeView, setActiveView] = useState('dashboard')
   const [authMode, setAuthMode] = useState(null)
   const [toast, setToast] = useState('')
   const [serviceRequestServiceId, setServiceRequestServiceId] = useState(null)
+  const [lang, setLang] = useState(() => {
+    const saved = localStorage.getItem('civicai_lang')
+    return saved === 'te' ? 'te' : 'en'
+  })
+  const [fontSize, setFontSize] = useState(() => {
+    const saved = localStorage.getItem('civicai_font')
+    return ['sm', 'md', 'lg'].includes(saved) ? saved : 'md'
+  })
+  const [schemeQuery, setSchemeQuery] = useState('')
+  const [schemeCategory, setSchemeCategory] = useState('')
+  const [navSearchInput, setNavSearchInput] = useState('')
+  const [assistantInitialPrompt, setAssistantInitialPrompt] = useState('')
+  const [assistantSessionKey, setAssistantSessionKey] = useState(0)
+
+  const t = TRANSLATIONS[lang]
 
   useEffect(() => {
-    api.defaults.headers.common.Authorization = token ? `Bearer ${token}` : undefined
-  }, [token])
+    localStorage.setItem('civicai_lang', lang)
+    document.documentElement.lang = lang
+  }, [lang])
+
+  useEffect(() => {
+    localStorage.setItem('civicai_font', fontSize)
+    document.documentElement.classList.remove('font-sm', 'font-md', 'font-lg')
+    document.documentElement.classList.add(`font-${fontSize}`)
+  }, [fontSize])
 
   useEffect(() => {
     if (!toast) return
@@ -93,15 +147,17 @@ function App() {
   }, [toast])
 
   function login(data) {
+    currentAuthToken = data.access_token
     setToken(data.access_token)
     setUser(data.user)
     localStorage.setItem('civicai_token', data.access_token)
     localStorage.setItem('civicai_user', JSON.stringify(data.user))
     setAuthMode(null)
-    setToast(`Welcome back, ${data.user.name}`)
+    setToast(`${lang === 'te' ? 'స్వాగతం' : 'Welcome back'}, ${data.user.name}`)
   }
 
   function logout() {
+    currentAuthToken = null
     setToken(null)
     setUser(null)
     localStorage.removeItem('civicai_token')
@@ -109,113 +165,542 @@ function App() {
     setActiveView('dashboard')
   }
 
-  return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <button className="brand" onClick={() => setActiveView('dashboard')} aria-label="CivicAI home">
-          <span className="brand-mark"><span>C</span></span>
-          <span>Civic<span>AI</span></span>
-        </button>
-        <nav className="nav-list" aria-label="Main navigation">
-          <NavButton icon="grid" label="Overview" active={activeView === 'dashboard'} onClick={() => setActiveView('dashboard')} />
-          <NavButton icon="file" label="My complaints" active={activeView === 'complaints'} onClick={() => setActiveView('complaints')} />
-          <NavButton icon="search" label="Schemes" active={activeView === 'schemes'} onClick={() => setActiveView('schemes')} />
-          <NavButton icon="grid" label="Services" active={activeView === 'services'} onClick={() => setActiveView('services')} />
-          {token && user && <NavButton icon="file" label={user.role === 'officer' ? 'Scheme reviews' : user.role === 'admin' ? 'Scheme monitor' : 'My applications'} active={activeView === 'applications'} onClick={() => setActiveView('applications')} />}
-          {token && user && <NavButton icon="file" label={user.role === 'officer' ? 'Assigned service requests' : user.role === 'admin' ? 'Service request monitor' : 'My service requests'} active={activeView === 'service-requests'} onClick={() => setActiveView('service-requests')} />}
-          <NavButton icon="spark" label="AI insights" active={activeView === 'intelligence'} onClick={() => setActiveView('intelligence')} />
-          <NavButton icon="spark" label="Assistant" active={activeView === 'assistant'} onClick={() => setActiveView('assistant')} />
-          {user && ['officer', 'admin'].includes(user.role) && <NavButton icon="chart" label="Analytics" active={activeView === 'analytics'} onClick={() => setActiveView('analytics')} />}
-          {user?.role === 'admin' && <NavButton icon="chart" label="Government intelligence" active={activeView === 'government-intelligence'} onClick={() => setActiveView('government-intelligence')} />}
-          {token && <NavButton icon="bell" label="Notifications" active={activeView === 'notifications'} onClick={() => setActiveView('notifications')} />}
-        </nav>
-        <div className="sidebar-help">
-          <span className="help-icon">?</span>
-          <div><strong>Need help?</strong><small>Citizen support</small></div>
-          <button aria-label="Open help">→</button>
-        </div>
-      </aside>
+  const reauthenticate = useCallback(() => {
+    currentAuthToken = null
+    setToken(null)
+    setUser(null)
+    localStorage.removeItem('civicai_token')
+    localStorage.removeItem('civicai_user')
+    setAuthMode('login')
+    setToast('Your session has expired. Please sign in again.')
+  }, [])
 
-      <main className="main-area">
-        <header className="topbar">
-          <div>
-            <p className="eyebrow">Citizen services portal</p>
-            <h1>{activeView === 'dashboard' ? 'Good morning' : activeView === 'complaints' ? 'Complaints' : activeView === 'schemes' ? 'Government schemes' : activeView === 'services' ? 'Government services' : activeView === 'applications' ? user?.role === 'officer' ? 'Scheme application reviews' : user?.role === 'admin' ? 'Scheme application monitoring' : 'My scheme applications' : activeView === 'service-requests' ? user?.role === 'officer' ? 'Assigned service requests' : user?.role === 'admin' ? 'Service request monitoring' : 'My service requests' : activeView === 'assistant' ? 'Citizen assistant' : activeView === 'analytics' ? 'Administrative Analytics' : activeView === 'government-intelligence' ? 'Government Intelligence' : activeView === 'notifications' ? 'Notifications' : 'AI Complaint Intelligence'}</h1>
+  useEffect(() => {
+    const interceptorId = api.interceptors.response.use(
+      response => response,
+      error => {
+        const hadAuthHeader = Boolean(error.config?.headers?.Authorization)
+        if (error.response?.status === 401 && hadAuthHeader) {
+          reauthenticate()
+        }
+        return Promise.reject(error)
+      },
+    )
+    return () => api.interceptors.response.eject(interceptorId)
+  }, [reauthenticate])
+
+  function openSchemesWith(category = '', query = '') {
+    setSchemeCategory(category)
+    setSchemeQuery(query)
+    setActiveView('schemes')
+  }
+
+  function handleNavSearch(event) {
+    event.preventDefault()
+    openSchemesWith('', navSearchInput)
+  }
+
+  function openAssistantPrompt(promptText = '') {
+    setAssistantInitialPrompt(promptText)
+    setAssistantSessionKey(k => k + 1)
+    setActiveView('assistant')
+  }
+
+  const userInitials = (user?.name || 'U')
+    .split(' ')
+    .filter(Boolean)
+    .map(part => part[0])
+    .join('')
+    .slice(0, 2)
+
+  return (
+    <div className="portal-shell">
+      <div className="tricolor-strip" aria-hidden="true" />
+      <div className="utility-bar">
+        <div className="utility-inner">
+          <div className="utility-links">
+            <span>{t.utility.govLabel}</span>
+            <span className="utility-sep">|</span>
+            <a href="#main-content">{t.utility.skipToMain}</a>
+            <span className="utility-sep">|</span>
+            <span>{t.utility.screenReader}</span>
           </div>
-          <div className="topbar-actions">
-            <button className="icon-button" aria-label="Notifications" onClick={() => token ? setActiveView('notifications') : setAuthMode('login')}><Icon name="bell" /></button>
+          <div className="utility-controls">
+            <div className="lang-switch" role="group" aria-label="Language selector">
+              <button
+                type="button"
+                className={`lang-pill ${lang === 'en' ? 'active' : ''}`}
+                onClick={() => setLang('en')}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                className={`lang-pill ${lang === 'te' ? 'active' : ''}`}
+                onClick={() => setLang('te')}
+              >
+                తెలుగు
+              </button>
+            </div>
+            <div className="font-controls" role="group" aria-label="Text size">
+              <button
+                type="button"
+                className={`font-btn ${fontSize === 'sm' ? 'active' : ''}`}
+                aria-label={t.utility.fontDecrease}
+                onClick={() => setFontSize('sm')}
+              >
+                A-
+              </button>
+              <button
+                type="button"
+                className={`font-btn ${fontSize === 'md' ? 'active' : ''}`}
+                aria-label={t.utility.fontReset}
+                onClick={() => setFontSize('md')}
+              >
+                A
+              </button>
+              <button
+                type="button"
+                className={`font-btn ${fontSize === 'lg' ? 'active' : ''}`}
+                aria-label={t.utility.fontIncrease}
+                onClick={() => setFontSize('lg')}
+              >
+                A+
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <header className="portal-banner">
+        <div className="portal-banner-inner">
+          <button
+            type="button"
+            className="portal-brand"
+            onClick={() => setActiveView('dashboard')}
+            aria-label="CivicAI home"
+          >
+            <span className="portal-emblem" aria-hidden="true">🏛</span>
+            <div>
+              <span className="portal-telugu-tag">{t.header.teluguTagline}</span>
+              <h1>{t.header.brandTitle}</h1>
+              <small>{t.header.brandSub}</small>
+            </div>
+          </button>
+          <div className="portal-motto">
+            <strong>{t.header.mottoTe}</strong>
+            <span>{t.header.mottoEn}</span>
+          </div>
+        </div>
+      </header>
+
+      <div className="portal-nav-wrap">
+        <div className="portal-nav-inner">
+          <nav className="portal-nav-links" aria-label="Main navigation">
+            <button type="button" className={`portal-nav-btn ${activeView === 'dashboard' ? 'active' : ''}`} onClick={() => setActiveView('dashboard')}>{t.nav.home}</button>
+            <button type="button" className={`portal-nav-btn ${activeView === 'schemes' ? 'active' : ''}`} onClick={() => openSchemesWith('', '')}>{t.nav.allSchemes}</button>
+            <button type="button" className={`portal-nav-btn ${activeView === 'suggestions' ? 'active' : ''}`} onClick={() => setActiveView('suggestions')}>{t.nav.suggestions}</button>
+            <button type="button" className={`portal-nav-btn ${activeView === 'services' ? 'active' : ''}`} onClick={() => setActiveView('services')}>{t.nav.services}</button>
+            <button type="button" className={`portal-nav-btn ${activeView === 'complaints' ? 'active' : ''}`} onClick={() => setActiveView('complaints')}>{t.nav.complaints}</button>
+            <button type="button" className={`portal-nav-btn ${activeView === 'assistant' ? 'active' : ''}`} onClick={() => openAssistantPrompt('')}>{t.nav.assistant}</button>
+          </nav>
+          <div className="portal-nav-right">
+            <form className="nav-search" onSubmit={handleNavSearch}>
+              <Icon name="search" size={16} />
+              <input
+                value={navSearchInput}
+                onChange={event => setNavSearchInput(event.target.value)}
+                placeholder={t.nav.searchPlaceholder}
+                aria-label={t.nav.searchPlaceholder}
+              />
+              <button type="submit" className="gold-button">{t.nav.searchBtn}</button>
+            </form>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t.nav.notifications}
+              onClick={() => token ? setActiveView('notifications') : setAuthMode('login')}
+            >
+              <Icon name="bell" size={18} />
+            </button>
             {user ? (
               <div className="profile">
-                <div className="avatar">{user.name.split(' ').map(part => part[0]).join('').slice(0, 2)}</div>
+                <div className="avatar">{userInitials}</div>
                 <div><strong>{user.name}</strong><small>{user.role}</small></div>
-                <button onClick={logout} className="logout-button">Log out</button>
+                <button type="button" onClick={logout} className="logout-button">{t.nav.logout}</button>
               </div>
             ) : (
-              <button className="primary-button" onClick={() => setAuthMode('login')}>Sign in</button>
+              <button type="button" className="login-pill" onClick={() => setAuthMode('login')}>
+                <Icon name="user" size={16} /> {t.nav.login}
+              </button>
             )}
           </div>
-        </header>
+        </div>
+      </div>
 
-        {activeView === 'dashboard' && <Dashboard user={user} setView={setActiveView} setAuthMode={setAuthMode} />}
-        {activeView === 'complaints' && <Complaints token={token} setAuthMode={setAuthMode} toast={setToast} />}
-        {activeView === 'schemes' && <Schemes token={token} setAuthMode={setAuthMode} setView={setActiveView} toast={setToast} />}
+      {(token || activeView === 'intelligence') && (
+        <div className="portal-subnav">
+          <div className="portal-subnav-inner">
+            {token && user && (
+              <button type="button" className={`subnav-chip ${activeView === 'applications' ? 'active' : ''}`} onClick={() => setActiveView('applications')}>
+                {user.role === 'officer' ? 'Scheme reviews' : user.role === 'admin' ? 'Scheme monitor' : t.nav.applications}
+              </button>
+            )}
+            {token && user && (
+              <button type="button" className={`subnav-chip ${activeView === 'service-requests' ? 'active' : ''}`} onClick={() => setActiveView('service-requests')}>
+                {user.role === 'officer' ? 'Assigned service requests' : user.role === 'admin' ? 'Service request monitor' : t.nav.serviceRequests}
+              </button>
+            )}
+            <button type="button" className={`subnav-chip ${activeView === 'intelligence' ? 'active' : ''}`} onClick={() => setActiveView('intelligence')}>
+              {t.nav.intelligence}
+            </button>
+            {user && ['officer', 'admin'].includes(user.role) && (
+              <button type="button" className={`subnav-chip ${activeView === 'analytics' ? 'active' : ''}`} onClick={() => setActiveView('analytics')}>
+                {t.nav.analytics}
+              </button>
+            )}
+            {user?.role === 'admin' && (
+              <button type="button" className={`subnav-chip ${activeView === 'government-intelligence' ? 'active' : ''}`} onClick={() => setActiveView('government-intelligence')}>
+                {t.nav.govIntelligence}
+              </button>
+            )}
+            {token && (
+              <button type="button" className={`subnav-chip ${activeView === 'notifications' ? 'active' : ''}`} onClick={() => setActiveView('notifications')}>
+                {t.nav.notifications}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <main id="main-content" className="portal-main">
+        {activeView === 'dashboard' && (
+          <Dashboard
+            token={token}
+            user={user}
+            lang={lang}
+            t={t}
+            toast={setToast}
+            setView={setActiveView}
+            setAuthMode={setAuthMode}
+            onSelectCategory={cat => openSchemesWith(cat, '')}
+            onOpenAssistantPrompt={openAssistantPrompt}
+          />
+        )}
+        {activeView === 'schemes' && (
+          <Schemes
+            key={`${schemeCategory}::${schemeQuery}`}
+            token={token}
+            user={user}
+            lang={lang}
+            t={t}
+            initialQuery={schemeQuery}
+            initialCategory={schemeCategory}
+            setAuthMode={setAuthMode}
+            setView={setActiveView}
+            toast={setToast}
+          />
+        )}
+        {activeView === 'suggestions' && (
+          <EligibilityMatcher
+            token={token}
+            lang={lang}
+            t={t}
+            setAuthMode={setAuthMode}
+            setView={setActiveView}
+            toast={setToast}
+          />
+        )}
+        {activeView === 'complaints' && <Complaints token={token} user={user} lang={lang} t={t} setAuthMode={setAuthMode} toast={setToast} />}
         {activeView === 'services' && <ServiceDirectory token={token} user={user} setAuthMode={setAuthMode} toast={setToast} onStartRequest={service => { setServiceRequestServiceId(service.id); setActiveView('service-requests') }} />}
         {activeView === 'applications' && <SchemeApplications token={token} user={user} setAuthMode={setAuthMode} toast={setToast} />}
         {activeView === 'service-requests' && <ServiceRequests token={token} user={user} setAuthMode={setAuthMode} toast={setToast} initialServiceId={serviceRequestServiceId} />}
         {activeView === 'intelligence' && <ComplaintIntelligence token={token} setAuthMode={setAuthMode} />}
-        {activeView === 'assistant' && <CitizenAssistant token={token} setAuthMode={setAuthMode} />}
+        {activeView === 'assistant' && <CitizenAssistant key={assistantSessionKey} token={token} lang={lang} setAuthMode={setAuthMode} initialPrompt={assistantInitialPrompt} />}
         {activeView === 'analytics' && <AnalyticsDashboard token={token} setAuthMode={setAuthMode} />}
         {activeView === 'government-intelligence' && <GovernmentIntelligence token={token} user={user} setAuthMode={setAuthMode} />}
         {activeView === 'notifications' && <NotificationsView token={token} setAuthMode={setAuthMode} />}
       </main>
 
-      {authMode && <AuthModal mode={authMode} setMode={setAuthMode} onClose={() => setAuthMode(null)} onLogin={login} toast={setToast} />}
+      <footer className="portal-footer">
+        <div className="portal-footer-inner">
+          <strong>{t.footer.note}</strong>
+          <span>{t.footer.disclaimer}</span>
+        </div>
+      </footer>
+
+      {authMode && <AuthModal mode={authMode} t={t} setMode={setAuthMode} onClose={() => setAuthMode(null)} onLogin={login} toast={setToast} />}
       {toast && <div className="toast">{toast}</div>}
     </div>
   )
 }
 
-function NavButton({ icon, label, active, onClick }) {
-  return <button className={active ? 'nav-item active' : 'nav-item'} onClick={onClick}><Icon name={icon} /><span>{label}</span></button>
-}
+function Dashboard({ token, user, lang, t, toast, setView, setAuthMode, onSelectCategory, onOpenAssistantPrompt }) {
+  const [liveSchemes, setLiveSchemes] = useState([])
+  const [selectedSpotlight, setSelectedSpotlight] = useState(null)
 
-function Dashboard({ user, setView, setAuthMode }) {
+  useEffect(() => {
+    let cancelled = false
+    api
+      .get('/schemes/', { params: { limit: 100 } })
+      .then(res => {
+        if (!cancelled && Array.isArray(res.data)) setLiveSchemes(res.data)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const catalog = liveSchemes.length > 0 ? liveSchemes : FALLBACK_SCHEMES_CATALOG
+  const flagship = catalog[0]
+  const flagshipInfo = getSchemeLocalized(flagship, lang)
+
+  const categoryCounts = SCHEME_CATEGORIES.reduce((acc, cat) => {
+    const liveMatches = liveSchemes.filter(
+      s => String(s.category || '').toLowerCase() === cat.id.toLowerCase(),
+    ).length
+    acc[cat.id] = liveSchemes.length > 0 ? liveMatches || cat.badgeCount : cat.badgeCount
+    return acc
+  }, {})
+
   return (
     <div className="content dashboard">
-      <section className="welcome-card">
+      <section className="home-hero-band">
         <div>
-          <span className="card-kicker">CivicAI services</span>
-          <h2>How can we help you today?</h2>
-          <p>Report a civic issue or discover a government scheme that can support you.</p>
-          <div className="welcome-actions">
-            <button className="primary-button" onClick={() => user ? setView('complaints') : setAuthMode('login')}>
-              <Icon name="plus" size={18} /> Report a complaint
+          <span className="hero-kicker">— {t.hero.kicker}</span>
+          <h2>
+            {t.hero.titlePrefix}
+            <span>{t.hero.titleHighlight}</span>
+          </h2>
+          <p className="hero-sub-te">{t.hero.subTe}</p>
+          <p className="hero-desc">{t.hero.description}</p>
+          <div className="hero-cta-row">
+            <button type="button" className="gold-button" onClick={() => setView('suggestions')}>
+              {t.hero.ctaEligibility} →
             </button>
-            <button className="secondary-button" onClick={() => setView('schemes')}>Explore schemes <Icon name="arrow" size={17} /></button>
+            <button type="button" className="hero-outline-btn" onClick={() => setView('services')}>
+              {t.hero.ctaBrowse}
+            </button>
+            <button type="button" className="hero-outline-btn" onClick={() => setView('complaints')}>
+              {t.hero.ctaGrievance}
+            </button>
           </div>
         </div>
-        <div className="city-illustration" aria-hidden="true">
-          <div className="sun"></div><div className="cloud cloud-one"></div><div className="cloud cloud-two"></div>
-          <div className="building building-one"><i></i><i></i><i></i></div>
-          <div className="building building-two"><i></i><i></i></div>
-          <div className="tree tree-one"></div><div className="tree tree-two"></div>
+        <div className="meeseva-desk-card">
+          <h3>{t.hero.quickPanelTitle}</h3>
+          <p>{t.hero.quickPanelSub}</p>
+          <div className="meeseva-desk-actions">
+            <button type="button" className="desk-tile-btn" onClick={() => onSelectCategory('')}>
+              <span>📋</span><span>{t.nav.allSchemes}</span>
+            </button>
+            <button type="button" className="desk-tile-btn" onClick={() => setView('services')}>
+              <span>🏛️</span><span>{t.nav.services}</span>
+            </button>
+            <button type="button" className="desk-tile-btn" onClick={() => user ? setView('applications') : setAuthMode('login')}>
+              <span>📄</span><span>{t.nav.applications}</span>
+            </button>
+            <button type="button" className="desk-tile-btn" onClick={() => onOpenAssistantPrompt('')}>
+              <span>💬</span><span>{t.nav.assistant}</span>
+            </button>
+          </div>
+          <div className="hero-stats-grid">
+            <div className="hero-stat-box">
+              <strong>{liveSchemes.length > 0 ? liveSchemes.length : '16+'}</strong>
+              <span>{t.hero.statSchemes}</span>
+            </div>
+            <div className="hero-stat-box">
+              <strong>{SCHEME_CATEGORIES.length}</strong>
+              <span>{t.hero.statCategories}</span>
+            </div>
+            <div className="hero-stat-box">
+              <strong>EN / తె</strong>
+              <span>{t.hero.statLanguages}</span>
+            </div>
+          </div>
         </div>
       </section>
 
-      <section>
-        <div className="section-heading"><div><span className="card-kicker">Quick actions</span><h2>What would you like to do?</h2></div></div>
-        <div className="action-grid">
-          <ActionCard icon="file" title="Register a complaint" text="Report roads, sanitation, water, or other civic issues." onClick={() => user ? setView('complaints') : setAuthMode('login')} />
-          <ActionCard icon="search" title="Find schemes" text="Search verified public schemes and eligibility criteria." onClick={() => setView('schemes')} />
-          {user?.role === 'citizen' && <ActionCard icon="file" title="Track scheme applications" text="View your CivicAI application references, review status, and requests for information." onClick={() => setView('applications')} />}
-          {user && <ActionCard icon="file" title={user.role === 'officer' ? 'Review service requests' : user.role === 'admin' ? 'Monitor service requests' : 'Track service requests'} text={user.role === 'officer' ? 'Review and process requests assigned to your department.' : user.role === 'admin' ? 'Assign requests and review processing activity.' : 'Submit requests and follow their status and history.'} onClick={() => setView('service-requests')} />}
-          <ActionCard icon="grid" title="Government services" text="Find service requirements, departments, and application instructions." onClick={() => user ? setView('services') : setAuthMode('login')} />
-          <ActionCard icon="pin" title="Track progress" text="Track a complaint using its unique tracking number." onClick={() => setView('complaints')} />
-          <ActionCard icon="spark" title="AI complaint intelligence" text="Try classification with a fictional, non-sensitive example." onClick={() => setView('intelligence')} />
-          {user?.role === 'admin' && <ActionCard icon="chart" title="Government intelligence" text="Review aggregated workloads, department performance, trends, and advisory insights." onClick={() => setView('government-intelligence')} />}
-          {user && ['officer', 'admin'].includes(user.role) && <ActionCard icon="chart" title="Administrative analytics" text="Review anonymized complaint trends and department performance." onClick={() => setView('analytics')} />}
+      <div className="portal-section-title">
+        <div>
+          <h2>{t.stepsGuide.title}</h2>
+          <p>{t.stepsGuide.subtitle}</p>
+        </div>
+      </div>
+      <section className="steps-guide-grid">
+        {t.stepsGuide.steps.map(step => (
+          <article key={step.num} className="step-guide-card">
+            <span className="step-guide-num">{step.num}</span>
+            <h4>{step.title}</h4>
+            <p>{step.desc}</p>
+          </article>
+        ))}
+      </section>
+
+      <div className="quick-tags-bar">
+        <span>{t.categoriesSection.quickFilterLabel}</span>
+        {QUICK_CATEGORY_TAGS.map(tag => (
+          <button
+            key={tag.labelEn}
+            type="button"
+            className="tag-chip"
+            onClick={() => onSelectCategory(tag.category)}
+          >
+            {lang === 'te' ? tag.labelTe : tag.labelEn}
+          </button>
+        ))}
+      </div>
+
+      <section className="flagship-card">
+        <div>
+          <span className="flagship-badge">★ {t.flagship.badge}</span>
+          <h3>{flagshipInfo.title}</h3>
+          <p>{flagshipInfo.description}</p>
+          <div className="flagship-pills">
+            <span>{flagshipInfo.categoryLabel}</span>
+            <span>{lang === 'te' ? 'రాష్ట్ర పథకం' : 'State Scheme'}</span>
+            <span>{t.flagship.open}</span>
+          </div>
+          <button type="button" className="gold-button" onClick={() => setSelectedSpotlight(flagship)}>
+            {t.flagship.viewDetails} →
+          </button>
+        </div>
+        <div className="flagship-facts">
+          <div className="flagship-fact-row">
+            <span>{t.flagship.benefitLabel}</span>
+            <strong>{flagshipInfo.benefit || '₹13,500'}</strong>
+          </div>
+          <div className="flagship-fact-row">
+            <span>{t.flagship.beneficiariesLabel}</span>
+            <strong>{flagshipInfo.beneficiaries || '51L+'}</strong>
+          </div>
+          <div className="flagship-fact-row">
+            <span>{t.flagship.ministryLabel}</span>
+            <strong>{flagshipInfo.ministry || 'Agri & Farmers Welfare'}</strong>
+          </div>
+          <div className="flagship-fact-row">
+            <span>{t.flagship.statusLabel}</span>
+            <strong className="status-open">● {t.flagship.open}</strong>
+          </div>
         </div>
       </section>
+
+      <div className="portal-section-title">
+        <div>
+          <h2>{t.categoriesSection.title}</h2>
+          <p>{t.categoriesSection.subtitle}</p>
+        </div>
+        <button type="button" className="text-button" onClick={() => onSelectCategory('')}>
+          {t.categoriesSection.allCategories} →
+        </button>
+      </div>
+
+      <section className="category-grid">
+        {SCHEME_CATEGORIES.map(category => (
+          <button
+            key={category.id}
+            type="button"
+            className="category-tile"
+            onClick={() => onSelectCategory(category.id)}
+          >
+            <span className="category-tile-icon" aria-hidden="true">{category.icon}</span>
+            <strong>{lang === 'te' ? category.labelTe : category.labelEn}</strong>
+            <small>{lang === 'te' ? category.labelEn : category.labelTe}</small>
+            <span>{categoryCounts[category.id]} {t.categoriesSection.schemesUnit}</span>
+          </button>
+        ))}
+      </section>
+
+      <div className="portal-section-title">
+        <div>
+          <h2>{t.notices.title}</h2>
+          <p>{t.notices.subtitle}</p>
+        </div>
+      </div>
+
+      <section className="split-portal-grid">
+        <article className="portal-panel-card">
+          <div className="portal-panel-head">
+            <span>📋 {t.notices.latestTitle}</span>
+            {user && (
+              <button type="button" className="lang-pill" onClick={() => setView('notifications')}>
+                {t.notices.viewAllNotifications}
+              </button>
+            )}
+          </div>
+          <div className="notice-list">
+            {NOTICE_UPDATES.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                className="notice-item"
+                onClick={() => onSelectCategory(item.category)}
+              >
+                <span className={`notice-dot ${item.dot}`} />
+                <div>
+                  <strong>
+                    {lang === 'te' ? item.titleTe : item.titleEn}
+                    {item.isNew && <span className="new-pill">{t.notices.newTag}</span>}
+                  </strong>
+                  <small>{lang === 'te' ? item.dateTe : item.dateEn}</small>
+                </div>
+              </button>
+            ))}
+          </div>
+        </article>
+
+        <article className="portal-panel-card">
+          <div className="portal-panel-head">
+            <span>💬 {t.notices.aiTitle}</span>
+          </div>
+          <div className="assistant-spotlight-body">
+            <p>{t.notices.aiDescription}</p>
+            <div className="prompt-box">
+              <span>{t.notices.tryAsking}</span>
+              {t.notices.prompts.map(prompt => (
+                <button
+                  key={prompt}
+                  type="button"
+                  className="prompt-pill"
+                  onClick={() => onOpenAssistantPrompt(prompt)}
+                >
+                  “{prompt}”
+                </button>
+              ))}
+            </div>
+            <button type="button" className="gold-button" style={{ justifyContent: 'center', padding: '12px 18px' }} onClick={() => onOpenAssistantPrompt('')}>
+              {t.notices.openAssistant} →
+            </button>
+          </div>
+        </article>
+      </section>
+
+      <div className="portal-section-title">
+        <div>
+          <h2>{t.quickServices.title}</h2>
+          <p>{t.quickServices.subtitle}</p>
+        </div>
+      </div>
+
+      <section className="action-grid">
+        <ActionCard icon="file" title={t.quickServices.reportComplaintTitle} text={t.quickServices.reportComplaintDesc} onClick={() => user ? setView('complaints') : setAuthMode('login')} />
+        <ActionCard icon="grid" title={t.quickServices.servicesTitle} text={t.quickServices.servicesDesc} onClick={() => user ? setView('services') : setAuthMode('login')} />
+        <ActionCard icon="file" title={t.quickServices.applicationsTitle} text={t.quickServices.applicationsDesc} onClick={() => user ? setView('applications') : setAuthMode('login')} />
+        <ActionCard icon="spark" title={t.quickServices.aiComplaintTitle} text={t.quickServices.aiComplaintDesc} onClick={() => setView('intelligence')} />
+      </section>
+
+      {selectedSpotlight && (
+        <SchemeModal
+          scheme={selectedSpotlight}
+          token={token}
+          lang={lang}
+          t={t}
+          setAuthMode={setAuthMode}
+          setView={setView}
+          toast={toast}
+          onClose={() => setSelectedSpotlight(null)}
+        />
+      )}
     </div>
   )
 }
@@ -230,7 +715,7 @@ function ActionCard({ icon, title, text, onClick }) {
   )
 }
 
-function AuthModal({ mode, setMode, onClose, onLogin, toast }) {
+function AuthModal({ mode, t, setMode, onClose, onLogin, toast }) {
   const [form, setForm] = useState({ name: '', email: '', password: '' })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -255,7 +740,16 @@ function AuthModal({ mode, setMode, onClose, onLogin, toast }) {
       }
     } catch (err) {
       const detail = err.response?.data?.detail
-      setError(typeof detail === 'string' ? detail : 'Please check your details and try again.')
+      const validationMessage = Array.isArray(detail) ? detail[0]?.msg : null
+      setError(
+        typeof detail === 'string'
+          ? detail
+          : typeof validationMessage === 'string'
+            ? validationMessage
+            : !err.response
+              ? 'Unable to reach the server. Please try again when the service is available.'
+              : 'Please check your details and try again.',
+      )
     } finally {
       setLoading(false)
     }
@@ -266,39 +760,45 @@ function AuthModal({ mode, setMode, onClose, onLogin, toast }) {
       <form className="auth-modal" onSubmit={submit}>
         <button type="button" className="modal-close" onClick={onClose}>×</button>
         <div className="auth-logo"><span>C</span></div>
-        <h2>{mode === 'register' ? 'Create your account' : 'Welcome back'}</h2>
-        <p>{mode === 'register' ? 'Join CivicAI to report and track civic issues.' : 'Sign in to access your citizen services.'}</p>
-        {mode === 'register' && <label>Full name<input name="name" value={form.name} onChange={update} minLength="2" required /></label>}
-        <label>Email address<input name="email" type="email" value={form.email} onChange={update} required /></label>
-        <label>Password<input name="password" type="password" value={form.password} onChange={update} minLength={mode === 'register' ? 8 : 1} required /></label>
+        <h2>{mode === 'register' ? t.auth.registerTitle : t.auth.signInTitle}</h2>
+        <p>{mode === 'register' ? t.auth.registerSub : t.auth.signInSub}</p>
+        {mode === 'register' && <label>{t.auth.fullName}<input name="name" value={form.name} onChange={update} minLength="2" required /></label>}
+        <label>{t.auth.email}<input name="email" type="email" value={form.email} onChange={update} required /></label>
+        <label>{t.auth.password}<input name="password" type="password" value={form.password} onChange={update} minLength={mode === 'register' ? 8 : 1} required /></label>
         {error && <div className="form-error">{error}</div>}
-        <button className="primary-button auth-submit" disabled={loading}>{loading ? 'Please wait…' : mode === 'register' ? 'Create account' : 'Sign in'}</button>
+        <button className="primary-button auth-submit" disabled={loading}>{loading ? 'Please wait…' : mode === 'register' ? t.auth.registerBtn : t.auth.signInBtn}</button>
         <button type="button" className="text-button" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
-          {mode === 'login' ? 'New to CivicAI? Create an account' : 'Already have an account? Sign in'}
+          {mode === 'login' ? t.auth.switchToRegister : t.auth.switchToLogin}
         </button>
       </form>
     </div>
   )
 }
 
-function Complaints({ token, setAuthMode, toast }) {
+function Complaints({ token, user, t, setAuthMode, toast }) {
   const [complaints, setComplaints] = useState([])
   const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState({ title: '', description: '' })
   const [tracking, setTracking] = useState('')
 
   const loadComplaints = useCallback(async () => {
     setLoading(true)
+    setLoadError('')
     try {
       const response = await api.get('/complaints/')
       setComplaints(response.data)
-    } catch {
-      toast('Unable to load complaints.')
+    } catch (err) {
+      if (err.response?.status === 401) {
+        setLoadError('Please sign in again to view your complaints.')
+      } else {
+        setLoadError('Unable to load complaints. Please try again.')
+      }
     } finally {
       setLoading(false)
     }
-  }, [toast])
+  }, [])
 
   useEffect(() => {
     if (token) {
@@ -316,7 +816,9 @@ function Complaints({ token, setAuthMode, toast }) {
       toast('Complaint submitted successfully.')
       await loadComplaints()
     } catch (err) {
-      toast(err.response?.data?.detail?.[0]?.msg || 'Could not submit complaint.')
+      if (err.response?.status !== 401) {
+        toast(err.response?.data?.detail?.[0]?.msg || err.response?.data?.detail || 'Could not submit complaint.')
+      }
     }
   }
 
@@ -347,19 +849,21 @@ function Complaints({ token, setAuthMode, toast }) {
   }
 
   if (!token) {
-    return <div className="content empty-state"><span className="empty-icon"><Icon name="file" size={28} /></span><h2>Sign in to manage complaints</h2><p>Submit, view, and track civic issues securely.</p><button className="primary-button" onClick={() => setAuthMode('login')}>Sign in</button></div>
+    return <div className="content empty-state"><span className="empty-icon"><Icon name="file" size={28} /></span><h2>{t.complaints.signInHeading}</h2><p>{t.complaints.signInBody}</p><button className="primary-button" onClick={() => setAuthMode('login')}>{t.complaints.signInBtn}</button></div>
   }
 
   return (
     <div className="content">
-      <div className="complaint-toolbar">
-        <form className="search-track" onSubmit={trackComplaint}>
-          <Icon name="search" size={18} />
-          <input value={tracking} onChange={event => setTracking(event.target.value)} placeholder="Track by complaint number" />
-          <button type="submit">Track</button>
-        </form>
-        <button className="primary-button" onClick={() => setShowForm(!showForm)}><Icon name="plus" size={18} /> New complaint</button>
-      </div>
+      {token ? (
+        <div className="complaint-toolbar">
+          <form className="search-track" onSubmit={trackComplaint}>
+            <Icon name="search" size={18} />
+            <input value={tracking} onChange={event => setTracking(event.target.value)} placeholder={t.complaints.trackPlaceholder} />
+            <button type="submit">{t.complaints.trackBtn}</button>
+          </form>
+          <button className="primary-button" onClick={() => setShowForm(!showForm)}><Icon name="plus" size={18} /> {t.complaints.newComplaint}</button>
+        </div>
+      ) : null}
 
       {showForm && (
         <form className="complaint-form" onSubmit={submit}>
@@ -371,9 +875,9 @@ function Complaints({ token, setAuthMode, toast }) {
       )}
 
       <section className="complaints-section">
-        <div className="section-heading"><div><span className="card-kicker">Recent activity</span><h2>Your complaints</h2></div><button className="text-button" onClick={loadComplaints}>Refresh</button></div>
-        {loading ? <div className="loading">Loading complaints…</div> : complaints.length === 0 ? <div className="empty-inline"><Icon name="file" size={24} /><p>No complaints found.</p></div> :
-          <div className="complaint-list">{complaints.map(item => <ComplaintCard key={item.id} item={item} onStatusChange={updateStatus} />)}</div>}
+        <div className="section-heading"><div><span className="card-kicker">{t.complaints.recentKicker}</span><h2>{t.complaints.yourComplaints}</h2></div><button className="text-button" onClick={loadComplaints}>{t.complaints.refresh}</button></div>
+        {loading ? <div className="loading">Loading complaints…</div> : loadError ? <div className="empty-inline"><p>{loadError}</p></div> : complaints.length === 0 ? <div className="empty-inline"><Icon name="file" size={24} /><p>No complaints found.</p></div> :
+          <div className="complaint-list">{complaints.map(item => <ComplaintCard key={item.id} item={item} user={user} onStatusChange={updateStatus} />)}</div>}
       </section>
     </div>
   )
@@ -827,8 +1331,8 @@ function ComplaintIntelligence({ token, setAuthMode }) {
   )
 }
 
-function CitizenAssistant({ token, setAuthMode }) {
-  const [question, setQuestion] = useState('')
+function CitizenAssistant({ token, lang = 'en', setAuthMode, initialPrompt = '' }) {
+  const [question, setQuestion] = useState(initialPrompt)
   const [messages, setMessages] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -853,19 +1357,43 @@ function CitizenAssistant({ token, setAuthMode }) {
   }
 
   if (!token) {
-    return <div className="content empty-state"><span className="empty-icon"><Icon name="spark" size={28} /></span><h2>Sign in to use the citizen assistant</h2><p>The assistant can help with public scheme information and CivicAI service guidance.</p><button className="primary-button" onClick={() => setAuthMode('login')}>Sign in</button></div>
+    return (
+      <div className="content empty-state">
+        <span className="empty-icon"><Icon name="spark" size={28} /></span>
+        <h2>{lang === 'te' ? 'AI సహాయకుడిని ఉపయోగించడానికి లాగిన్ అవ్వండి' : 'Sign in to use the citizen assistant'}</h2>
+        <p>{lang === 'te' ? 'ప్రభుత్వ పథకాలు మరియు CivicAI సేవలపై తక్షణ సమాచారం పొందండి.' : 'The assistant can help with public scheme information and CivicAI service guidance.'}</p>
+        <button className="primary-button" onClick={() => setAuthMode('login')}>{lang === 'te' ? 'లాగిన్' : 'Sign in'}</button>
+      </div>
+    )
   }
 
   return (
     <div className="content assistant-content">
       <section className="intelligence-notice">
         <span className="action-icon"><Icon name="spark" size={22} /></span>
-        <div><strong>Approved information only</strong><p>Answers use active CivicAI scheme records and service guidance. Do not enter personal information, complaint descriptions, or tracking numbers. Conversations are not saved.</p></div>
+        <div>
+          <strong>{lang === 'te' ? 'ధృవీకరించిన సమాచారం మాత్రమే' : 'Approved information only'}</strong>
+          <p>{lang === 'te' ? 'ఈ సహాయకుడు CivicAI పథకాల రికార్డుల ఆధారంగా మాత్రమే మార్గదర్శనం ఇస్తుంది. వ్యక్తిగత వివరాలు లేదా ట్రాకింగ్ నంబర్లు నమోదు చేయకండి.' : 'Answers use active CivicAI scheme records and service guidance. Do not enter personal information, complaint descriptions, or tracking numbers. Conversations are not saved.'}</p>
+        </div>
       </section>
       <section className="assistant-panel" aria-label="Citizen assistant">
-        <div className="section-heading"><div><span className="card-kicker">CivicAI guide</span><h2>How can I help?</h2></div><button className="text-button" onClick={() => { setMessages([]); setError('') }} disabled={loading}>New chat</button></div>
+        <div className="section-heading">
+          <div>
+            <span className="card-kicker">{lang === 'te' ? 'CivicAI మార్గదర్శి' : 'CivicAI guide'}</span>
+            <h2>{lang === 'te' ? 'నేను మీకు ఎలా సహాయపడగలను?' : 'How can I help?'}</h2>
+          </div>
+          <button className="text-button" onClick={() => { setMessages([]); setError('') }} disabled={loading}>
+            {lang === 'te' ? 'కొత్త చాట్' : 'New chat'}
+          </button>
+        </div>
         <div className="assistant-messages" aria-live="polite">
-          {messages.length === 0 && <p className="assistant-empty">Ask about listed schemes, application instructions, complaint registration or tracking, or department assignment.</p>}
+          {messages.length === 0 && (
+            <p className="assistant-empty">
+              {lang === 'te'
+                ? 'ప్రభుత్వ పథకాలు, దరఖాస్తు విధానం, ఫిర్యాదుల నమోదు లేదా శాఖ కేటాయింపు గురించి అడగండి.'
+                : 'Ask about listed schemes, application instructions, complaint registration or tracking, or department assignment.'}
+            </p>
+          )}
           {messages.map((message, index) => (
             <article className={`assistant-message ${message.role}`} key={`${index}-${message.role}`}>
               <p>{message.text || message.answer}</p>
@@ -873,26 +1401,35 @@ function CitizenAssistant({ token, setAuthMode }) {
               {message.disclaimer && <small>{message.disclaimer}</small>}
             </article>
           ))}
-          {loading && <p className="loading" role="status">Finding approved information…</p>}
+          {loading && <p className="loading" role="status">{lang === 'te' ? 'సమాచారం వెతుకుతోంది…' : 'Finding approved information…'}</p>}
         </div>
         {error && <div className="classification-error" role="alert">{error}</div>}
         <form className="assistant-form" onSubmit={ask}>
-          <label htmlFor="assistant-question">Your question</label>
-          <textarea id="assistant-question" value={question} onChange={event => setQuestion(event.target.value)} maxLength="500" rows="3" placeholder="For example: How do I track a complaint?" required />
-          <button className="primary-button" type="submit" disabled={loading || question.trim().length < 3}><Icon name="arrow" size={17} />{loading ? 'Thinking…' : 'Ask assistant'}</button>
+          <label htmlFor="assistant-question">{lang === 'te' ? 'మీ ప్రశ్న' : 'Your question'}</label>
+          <textarea
+            id="assistant-question"
+            value={question}
+            onChange={event => setQuestion(event.target.value)}
+            maxLength="500"
+            rows="3"
+            placeholder={lang === 'te' ? 'ఉదా: నాకు ఏ పథకాలు వర్తిస్తాయి?' : 'For example: How do I track a complaint?'}
+            required
+          />
+          <button className="primary-button" type="submit" disabled={loading || question.trim().length < 3}>
+            <Icon name="arrow" size={17} />{loading ? (lang === 'te' ? 'ఆలోచిస్తోంది…' : 'Thinking…') : (lang === 'te' ? 'అడగండి' : 'Ask assistant')}
+          </button>
         </form>
       </section>
     </div>
   )
 }
 
-function ComplaintCard({ item, onStatusChange }) {
+function ComplaintCard({ item, user, onStatusChange }) {
   const [status, setStatus] = useState(item.status)
   const [history, setHistory] = useState([])
   const [showTimeline, setShowTimeline] = useState(false)
   const [remark, setRemark] = useState('')
   const [resolutionNote, setResolutionNote] = useState('')
-  const user = JSON.parse(localStorage.getItem('civicai_user') || 'null')
   const canManage = user && ['officer', 'admin'].includes(user.role)
 
   async function loadHistory() {
@@ -2197,64 +2734,372 @@ function ApplicationDocuments({ application, user, toast, onDocumentsUpdated }) 
   )
 }
 
-function Schemes({ token, setAuthMode, setView, toast }) {
+function Schemes({ token, user, lang, t, initialQuery = '', initialCategory = '', setAuthMode, setView, toast }) {
   const [schemes, setSchemes] = useState([])
-  const [query, setQuery] = useState('')
+  const [isPreviewCatalog, setIsPreviewCatalog] = useState(false)
+  const [query, setQuery] = useState(initialQuery)
+  const [categoryFilter, setCategoryFilter] = useState(initialCategory)
   const [loading, setLoading] = useState(true)
+  const [seeding, setSeeding] = useState(false)
+  const [showCreateForm, setShowCreateForm] = useState(false)
+  const [newScheme, setNewScheme] = useState({
+    name: '',
+    category: 'Agriculture',
+    description: '',
+    eligibility_criteria: '',
+    required_documents: '',
+    application_procedure: '',
+    source_url: 'https://ap.gov.in',
+  })
   const [selected, setSelected] = useState(null)
 
-  const loadSchemes = useCallback(async (searchQuery = '') => {
+  const loadSchemes = useCallback(async (searchQuery = '', categoryValue = '') => {
     setLoading(true)
     try {
-      const response = await api.get(searchQuery.trim() ? '/schemes/search' : '/schemes/', {
-        params: searchQuery.trim() ? { q: searchQuery.trim() } : {},
+      const trimmed = searchQuery.trim()
+      const response = await api.get(trimmed ? '/schemes/search' : '/schemes/', {
+        params: {
+          limit: 100,
+          ...(trimmed ? { q: trimmed } : {}),
+          ...(categoryValue ? { category: categoryValue } : {}),
+        },
       })
-      setSchemes(response.data)
+      const apiRows = Array.isArray(response.data) ? response.data : []
+      if (apiRows.length > 0) {
+        setSchemes(apiRows)
+        setIsPreviewCatalog(false)
+      } else if (!trimmed && !categoryValue) {
+        setSchemes(FALLBACK_SCHEMES_CATALOG)
+        setIsPreviewCatalog(true)
+      } else {
+        // Also check whether DB truly has 0 records vs just filtered out
+        const checkAll = await api.get('/schemes/', { params: { limit: 1 } })
+        if (Array.isArray(checkAll.data) && checkAll.data.length === 0) {
+          const filteredFallback = FALLBACK_SCHEMES_CATALOG.filter(item => {
+            const matchesCat = !categoryValue || item.category.toLowerCase() === categoryValue.toLowerCase()
+            const localized = getSchemeLocalized(item, lang)
+            const matchesQuery =
+              !trimmed ||
+              item.name.toLowerCase().includes(trimmed.toLowerCase()) ||
+              item.category.toLowerCase().includes(trimmed.toLowerCase()) ||
+              localized.title.toLowerCase().includes(trimmed.toLowerCase())
+            return matchesCat && matchesQuery
+          })
+          setSchemes(filteredFallback)
+          setIsPreviewCatalog(true)
+        } else {
+          setSchemes([])
+          setIsPreviewCatalog(false)
+        }
+      }
     } catch {
-      toast('Unable to load schemes.')
+      const trimmed = searchQuery.trim().toLowerCase()
+      const filteredFallback = FALLBACK_SCHEMES_CATALOG.filter(item => {
+        const matchesCat = !categoryValue || item.category.toLowerCase() === categoryValue.toLowerCase()
+        const matchesQuery =
+          !trimmed ||
+          item.name.toLowerCase().includes(trimmed) ||
+          item.category.toLowerCase().includes(trimmed)
+        return matchesCat && matchesQuery
+      })
+      setSchemes(filteredFallback)
+      setIsPreviewCatalog(true)
     } finally {
       setLoading(false)
     }
-  }, [toast])
-
-  const searchSchemes = useCallback(async (event) => {
-    if (event) event.preventDefault()
-    await loadSchemes(query)
-  }, [loadSchemes, query])
+  }, [lang])
 
   useEffect(() => {
-    const timer = setTimeout(() => loadSchemes(), 0)
+    const timer = setTimeout(() => loadSchemes(query, categoryFilter), 0)
     return () => clearTimeout(timer)
-  }, [loadSchemes])
+  }, [loadSchemes, query, categoryFilter])
+
+  async function handleSearchSubmit(event) {
+    event.preventDefault()
+    await loadSchemes(query, categoryFilter)
+  }
+
+  async function importOfficialSchemes() {
+    setSeeding(true)
+    try {
+      const response = await api.post('/schemes/seed-defaults')
+      const count = Array.isArray(response.data) ? response.data.length : 0
+      toast(count > 0 ? `Imported ${count} official schemes into database.` : 'Official schemes already exist in database.')
+      await loadSchemes(query, categoryFilter)
+    } catch (err) {
+      toast(err.response?.data?.detail || 'Unable to import official schemes.')
+    } finally {
+      setSeeding(false)
+    }
+  }
+
+  async function createSchemeRecord(event) {
+    event.preventDefault()
+    try {
+      const docs = newScheme.required_documents
+        .split(',')
+        .map(d => d.trim())
+        .filter(Boolean)
+      await api.post('/schemes/', {
+        ...newScheme,
+        required_documents: docs.length > 0 ? docs : ['Aadhaar Card'],
+        last_verified_at: new Date().toISOString().slice(0, 10),
+        eligibility_rules: {},
+      })
+      toast('Government scheme added successfully.')
+      setShowCreateForm(false)
+      setNewScheme({
+        name: '',
+        category: 'Agriculture',
+        description: '',
+        eligibility_criteria: '',
+        required_documents: '',
+        application_procedure: '',
+        source_url: 'https://ap.gov.in',
+      })
+      await loadSchemes(query, categoryFilter)
+    } catch (err) {
+      const detail = err.response?.data?.detail
+      toast(typeof detail === 'string' ? detail : detail?.[0]?.msg || 'Could not create scheme.')
+    }
+  }
 
   return (
     <div className="content">
-      <form className="scheme-search" onSubmit={searchSchemes}>
+      {isPreviewCatalog && (
+        <div className="preview-banner">
+          <span>{t.schemes.previewNotice}</span>
+          {user?.role === 'admin' && (
+            <button type="button" className="gold-button" onClick={importOfficialSchemes} disabled={seeding}>
+              {seeding ? t.schemes.importing : t.schemes.importBtn}
+            </button>
+          )}
+        </div>
+      )}
+
+      {user?.role === 'admin' && (
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '12px' }}>
+          <button type="button" className="secondary-button" onClick={() => setShowCreateForm(v => !v)}>
+            {t.schemes.addSchemeBtn}
+          </button>
+          {!isPreviewCatalog && (
+            <button type="button" className="secondary-button" onClick={importOfficialSchemes} disabled={seeding}>
+              {seeding ? t.schemes.importing : t.schemes.importBtn}
+            </button>
+          )}
+        </div>
+      )}
+
+      {showCreateForm && user?.role === 'admin' && (
+        <form className="complaint-form" onSubmit={createSchemeRecord} style={{ marginBottom: '18px' }}>
+          <div className="form-heading">
+            <div><span className="card-kicker">Admin catalog</span><h2>Add Government Scheme</h2></div>
+            <button type="button" className="modal-close static" onClick={() => setShowCreateForm(false)}>×</button>
+          </div>
+          <label>Scheme Name<input value={newScheme.name} onChange={e => setNewScheme({ ...newScheme, name: e.target.value })} required minLength="2" /></label>
+          <label>Category
+            <select value={newScheme.category} onChange={e => setNewScheme({ ...newScheme, category: e.target.value })} style={{ width: '100%', height: '42px', marginTop: '7px', border: '1px solid var(--line)', borderRadius: '8px', padding: '0 10px' }}>
+              {SCHEME_CATEGORIES.map(cat => <option key={cat.id} value={cat.id}>{cat.id}</option>)}
+            </select>
+          </label>
+          <label>Description<textarea value={newScheme.description} onChange={e => setNewScheme({ ...newScheme, description: e.target.value })} required /></label>
+          <label>Eligibility Criteria<textarea value={newScheme.eligibility_criteria} onChange={e => setNewScheme({ ...newScheme, eligibility_criteria: e.target.value })} required /></label>
+          <label>Required Documents (comma separated)<input value={newScheme.required_documents} onChange={e => setNewScheme({ ...newScheme, required_documents: e.target.value })} placeholder="Aadhaar Card, Rice Card, Bank Passbook" /></label>
+          <label>Application Procedure<textarea value={newScheme.application_procedure} onChange={e => setNewScheme({ ...newScheme, application_procedure: e.target.value })} required /></label>
+          <label>Official HTTPS Source URL<input type="url" value={newScheme.source_url} onChange={e => setNewScheme({ ...newScheme, source_url: e.target.value })} required /></label>
+          <div className="form-actions">
+            <button type="button" className="secondary-button" onClick={() => setShowCreateForm(false)}>Cancel</button>
+            <button type="submit" className="primary-button">Publish Scheme</button>
+          </div>
+        </form>
+      )}
+
+      <form className="scheme-search" onSubmit={handleSearchSubmit}>
         <Icon name="search" size={20} />
-        <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search schemes by name or category" />
-        <button className="primary-button" type="submit">Search</button>
+        <input value={query} onChange={event => setQuery(event.target.value)} placeholder={t.nav.searchPlaceholder} />
+        <button className="primary-button" type="submit">{t.nav.searchBtn}</button>
       </form>
-      <div className="section-heading scheme-heading"><div><span className="card-kicker">Available services</span><h2>Government schemes</h2></div><span className="result-count">{schemes.length} results</span></div>
-      {loading ? <div className="loading">Loading schemes…</div> : schemes.length === 0 ? <div className="empty-inline"><p>No schemes matched your search.</p></div> :
-        <div className="scheme-grid">{schemes.map(scheme => <SchemeCard key={scheme.id} scheme={scheme} onOpen={() => setSelected(scheme)} />)}</div>}
-      {selected && <SchemeModal scheme={selected} token={token} setAuthMode={setAuthMode} setView={setView} toast={toast} onClose={() => setSelected(null)} />}
+
+      <div className="scheme-filter-pills">
+        <button
+          type="button"
+          className={`tag-chip ${categoryFilter === '' ? 'active' : ''}`}
+          onClick={() => setCategoryFilter('')}
+        >
+          {t.categoriesSection.allCategories}
+        </button>
+        {SCHEME_CATEGORIES.map(cat => (
+          <button
+            key={cat.id}
+            type="button"
+            className={`tag-chip ${categoryFilter.toLowerCase() === cat.id.toLowerCase() ? 'active' : ''}`}
+            onClick={() => setCategoryFilter(cat.id)}
+          >
+            {cat.icon} {lang === 'te' ? cat.labelTe : cat.id}
+          </button>
+        ))}
+      </div>
+
+      <div className="section-heading scheme-heading">
+        <div>
+          <span className="card-kicker">{t.schemes.headingKicker}</span>
+          <h2>{t.schemes.headingTitle}</h2>
+        </div>
+        <span className="result-count">{schemes.length} {t.schemes.results}</span>
+      </div>
+
+      {loading ? (
+        <div className="loading">{t.schemes.loading}</div>
+      ) : schemes.length === 0 ? (
+        <div className="empty-inline">
+          <p>{t.schemes.empty}</p>
+          <button type="button" className="secondary-button" onClick={() => { setQuery(''); setCategoryFilter('') }}>
+            {t.schemes.clearFilters}
+          </button>
+        </div>
+      ) : (
+        <div className="scheme-grid">
+          {schemes.map(scheme => (
+            <SchemeCard key={scheme.id} scheme={scheme} lang={lang} t={t} onOpen={() => setSelected(scheme)} />
+          ))}
+        </div>
+      )}
+
+      {selected && (
+        <SchemeModal
+          scheme={selected}
+          token={token}
+          lang={lang}
+          t={t}
+          setAuthMode={setAuthMode}
+          setView={setView}
+          toast={toast}
+          onClose={() => setSelected(null)}
+        />
+      )}
     </div>
   )
 }
 
-function SchemeCard({ scheme, onOpen }) {
+function EligibilityMatcher({ token, lang, t, setAuthMode, setView, toast }) {
+  const [schemes, setSchemes] = useState([])
+  const [profile, setProfile] = useState({ age: '30', annual_income: '120000', state: 'Andhra Pradesh', gender: '', category: '' })
+  const [selected, setSelected] = useState(null)
+
+  useEffect(() => {
+    api
+      .get('/schemes/', { params: { limit: 100 } })
+      .then(res => {
+        const rows = Array.isArray(res.data) && res.data.length > 0 ? res.data : FALLBACK_SCHEMES_CATALOG
+        setSchemes(rows)
+      })
+      .catch(() => setSchemes(FALLBACK_SCHEMES_CATALOG))
+  }, [])
+
+  const matchedSchemes = schemes
+    .filter(item => !profile.category || item.category.toLowerCase() === profile.category.toLowerCase())
+    .map(item => ({ item, verdict: evaluateLocalEligibility(item, profile) }))
+    .filter(entry => entry.verdict !== 'no_match')
+
+  return (
+    <div className="content">
+      <section className="eligibility-finder-card">
+        <span className="card-kicker">{t.suggestions.kicker}</span>
+        <h2 style={{ margin: '6px 0 6px', color: 'var(--navy)' }}>{t.suggestions.title}</h2>
+        <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.9rem' }}>{t.suggestions.subtitle}</p>
+        <div className="eligibility-finder-grid">
+          <label>
+            {t.suggestions.ageLabel}
+            <input type="number" min="0" max="120" value={profile.age} onChange={e => setProfile({ ...profile, age: e.target.value })} />
+          </label>
+          <label>
+            {t.suggestions.incomeLabel}
+            <input type="number" min="0" value={profile.annual_income} onChange={e => setProfile({ ...profile, annual_income: e.target.value })} />
+          </label>
+          <label>
+            {t.suggestions.stateLabel}
+            <input value={profile.state} onChange={e => setProfile({ ...profile, state: e.target.value })} />
+          </label>
+          <label>
+            {t.suggestions.genderLabel}
+            <select value={profile.gender} onChange={e => setProfile({ ...profile, gender: e.target.value })}>
+              <option value="">{t.suggestions.allGenders}</option>
+              <option value="Female">{t.suggestions.female}</option>
+              <option value="Male">{t.suggestions.male}</option>
+            </select>
+          </label>
+          <label>
+            {t.suggestions.categoryLabel}
+            <select value={profile.category} onChange={e => setProfile({ ...profile, category: e.target.value })}>
+              <option value="">{t.categoriesSection.allCategories}</option>
+              {SCHEME_CATEGORIES.map(cat => (
+                <option key={cat.id} value={cat.id}>{lang === 'te' ? cat.labelTe : cat.id}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <div className="section-heading">
+        <div>
+          <span className="card-kicker">{t.suggestions.matchedHeading}</span>
+          <h2>{matchedSchemes.length} {t.schemes.results}</h2>
+        </div>
+      </div>
+
+      <div className="scheme-grid">
+        {matchedSchemes.map(({ item, verdict }) => (
+          <SchemeCard
+            key={item.id}
+            scheme={item}
+            lang={lang}
+            t={t}
+            matchBadge={verdict === 'match' ? t.suggestions.matchBadge : t.suggestions.reviewBadge}
+            onOpen={() => setSelected(item)}
+          />
+        ))}
+      </div>
+
+      {selected && (
+        <SchemeModal
+          scheme={selected}
+          token={token}
+          lang={lang}
+          t={t}
+          setAuthMode={setAuthMode}
+          setView={setView}
+          toast={toast}
+          onClose={() => setSelected(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+function SchemeCard({ scheme, lang = 'en', t, matchBadge = null, onOpen }) {
+  const info = getSchemeLocalized(scheme, lang)
   return (
     <article className="scheme-card">
-      <div className="scheme-card-top"><span className="category-badge">{scheme.category}</span><span className={`verification ${scheme.verification_status}`}>{scheme.verification_status}</span></div>
-      <h3>{scheme.name}</h3>
-      <p>{scheme.description}</p>
-      <button className="text-button" onClick={onOpen}>View details <Icon name="arrow" size={16} /></button>
+      <div className="scheme-card-top">
+        <span className="category-badge">{info.categoryLabel}</span>
+        <span className={`verification ${scheme.verification_status}`}>
+          {matchBadge || scheme.verification_status}
+        </span>
+      </div>
+      <h3>{info.title}</h3>
+      {info.secondaryTitle && <small style={{ color: 'var(--muted)', fontSize: '0.74rem', marginTop: '-4px' }}>{info.secondaryTitle}</small>}
+      {info.benefit && <span className="scheme-benefit-pill">{info.benefit}</span>}
+      <p>{info.description}</p>
+      <button type="button" className="text-button" onClick={onOpen}>
+        {t?.schemes?.viewDetails || 'View details'} <Icon name="arrow" size={16} />
+      </button>
     </article>
   )
 }
 
-function SchemeModal({ scheme, token, setAuthMode, setView, toast, onClose }) {
-  const [profile, setProfile] = useState({ age: '', annual_income: '', state: '', gender: '', category: '' })
+function SchemeModal({ scheme, token, lang = 'en', t, setAuthMode, setView, toast, onClose }) {
+  const info = getSchemeLocalized(scheme, lang)
+  const [profile, setProfile] = useState({ age: '', annual_income: '', state: 'Andhra Pradesh', gender: '', category: '' })
   const [assessment, setAssessment] = useState(null)
   const [assessmentError, setAssessmentError] = useState('')
   const [assessing, setAssessing] = useState(false)
@@ -2263,6 +3108,10 @@ function SchemeModal({ scheme, token, setAuthMode, setView, toast, onClose }) {
   const [trackingError, setTrackingError] = useState('')
 
   async function startApplicationTracking() {
+    if (scheme.is_preview || scheme.id < 0) {
+      setTrackingError(t.schemes.previewTrackBlocked)
+      return
+    }
     if (!token) {
       setAuthMode('login')
       return
@@ -2292,6 +3141,17 @@ function SchemeModal({ scheme, token, setAuthMode, setView, toast, onClose }) {
     setAssessing(true)
     setAssessment(null)
     setAssessmentError('')
+    if (scheme.is_preview || scheme.id < 0) {
+      const localVerdict = evaluateLocalEligibility(scheme, profile)
+      setAssessment({
+        assessment: localVerdict === 'match' ? 'potential_match' : localVerdict === 'no_match' ? 'not_match' : 'needs_review',
+        application_guidance: 'Review the official source and required documents before applying.',
+        disclaimer: 'Preview advisory check based on scheme catalog rules.',
+        missing_criteria: [],
+      })
+      setAssessing(false)
+      return
+    }
     try {
       const response = await api.post(`/schemes/${scheme.id}/eligibility`, {
         age: Number(profile.age),
@@ -2313,34 +3173,35 @@ function SchemeModal({ scheme, token, setAuthMode, setView, toast, onClose }) {
   return (
     <div className="modal-backdrop" onMouseDown={event => event.target === event.currentTarget && onClose()}>
       <article className="scheme-modal">
-        <button className="modal-close" onClick={onClose}>×</button>
-        <span className="category-badge">{scheme.category}</span>
-        <h2>{scheme.name}</h2>
-        <p>{scheme.description}</p>
-        <div className="scheme-detail"><h3>Eligibility</h3><p>{scheme.eligibility_criteria}</p></div>
-        <div className="scheme-detail"><h3>Required documents</h3>{scheme.required_documents?.length ? <ul>{scheme.required_documents.map((document, index) => <li key={index}>{document}</li>)}</ul> : <p>Not specified.</p>}</div>
-        <div className="scheme-detail"><h3>How to apply</h3><p>{scheme.application_procedure}</p></div>
+        <button type="button" className="modal-close" onClick={onClose}>×</button>
+        <span className="category-badge">{info.categoryLabel}</span>
+        <h2>{info.title}</h2>
+        {info.secondaryTitle && <p style={{ marginTop: '-4px', fontSize: '0.84rem' }}>{info.secondaryTitle}</p>}
+        <p>{info.description}</p>
+        <div className="scheme-detail"><h3>{t.schemes.eligibility}</h3><p>{scheme.eligibility_criteria}</p></div>
+        <div className="scheme-detail"><h3>{t.schemes.requiredDocs}</h3>{scheme.required_documents?.length ? <ul>{scheme.required_documents.map((document, index) => <li key={index}>{document}</li>)}</ul> : <p>Not specified.</p>}</div>
+        <div className="scheme-detail"><h3>{t.schemes.howToApply}</h3><p>{scheme.application_procedure}</p></div>
         <div className="eligibility-assessment">
-          <h3>Synthetic eligibility assessment</h3>
-          <p>Use fictional profile values only. This result is non-binding and does not guarantee eligibility.</p>
+          <h3>{t.schemes.syntheticTitle}</h3>
+          <p>{t.schemes.syntheticNote}</p>
           <form onSubmit={assessEligibility}>
-            <label>Age<input type="number" min="0" max="120" value={profile.age} onChange={event => setProfile({ ...profile, age: event.target.value })} required /></label>
-            <label>Annual income<input type="number" min="0" value={profile.annual_income} onChange={event => setProfile({ ...profile, annual_income: event.target.value })} required /></label>
-            <label>State<input value={profile.state} onChange={event => setProfile({ ...profile, state: event.target.value })} placeholder="Synthetic state" /></label>
-            <button className="secondary-button" type="submit" disabled={assessing}>{assessing ? 'Assessing…' : 'Check synthetic eligibility'}</button>
+            <label>{t.schemes.age}<input type="number" min="0" max="120" value={profile.age} onChange={event => setProfile({ ...profile, age: event.target.value })} required /></label>
+            <label>{t.schemes.income}<input type="number" min="0" value={profile.annual_income} onChange={event => setProfile({ ...profile, annual_income: event.target.value })} required /></label>
+            <label>{t.schemes.state}<input value={profile.state} onChange={event => setProfile({ ...profile, state: event.target.value })} placeholder="Andhra Pradesh" /></label>
+            <button className="secondary-button" type="submit" disabled={assessing}>{assessing ? t.schemes.assessing : t.schemes.checkBtn}</button>
           </form>
           {assessmentError && <div className="classification-error" role="alert">{assessmentError}</div>}
-          {assessment && <div className="eligibility-result"><strong>{assessment.assessment.replaceAll('_', ' ')}</strong><p>{assessment.application_guidance}</p><small>{assessment.disclaimer}</small>{assessment.missing_criteria.length > 0 && <p><b>Missing or unconfirmed:</b> {assessment.missing_criteria.join(', ')}</p>}</div>}
+          {assessment && <div className="eligibility-result"><strong>{assessment.assessment.replaceAll('_', ' ')}</strong><p>{assessment.application_guidance}</p><small>{assessment.disclaimer}</small>{assessment.missing_criteria?.length > 0 && <p><b>Missing or unconfirmed:</b> {assessment.missing_criteria.join(', ')}</p>}</div>}
         </div>
         <div className="application-tracking-start">
-          <strong>Track your progress with CivicAI</strong>
-          <p>This creates a CivicAI tracking record only. It does not submit an application to the government scheme portal.</p>
+          <strong>{t.schemes.trackTitle}</strong>
+          <p>{t.schemes.trackNote}</p>
           <button className="secondary-button" type="button" onClick={startApplicationTracking} disabled={trackingLoading}>
-            {trackingLoading ? 'Starting…' : trackingApplicationId ? 'Submit tracking record' : 'Start application tracking'}
+            {trackingLoading ? 'Starting…' : t.schemes.startTracking}
           </button>
           {trackingError && <div className="classification-error" role="alert">{trackingError}</div>}
         </div>
-        <a className="primary-button" href={scheme.source_url} target="_blank" rel="noreferrer">Visit official source <Icon name="arrow" size={17} /></a>
+        <a className="primary-button" href={scheme.source_url} target="_blank" rel="noreferrer">{t.schemes.visitOfficial} <Icon name="arrow" size={17} /></a>
       </article>
     </div>
   )

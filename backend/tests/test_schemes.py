@@ -15,8 +15,10 @@ from app.routers.schemes import (
     get_scheme_history,
     list_schemes,
     search_schemes,
+    seed_schemes_endpoint,
     update_scheme,
 )
+from app.services.scheme_seed import DEFAULT_GOVERNMENT_SCHEMES
 from app.routers.users import require_roles
 from app.schemas.scheme import (
     SchemeCreate,
@@ -227,6 +229,14 @@ class GovernmentSchemeTests(unittest.TestCase):
         self.assertEqual(SchemeResponse.model_validate(scheme).verification_status, "outdated")
         with self.assertRaises(ValueError):
             self._scheme_input(source_url="http://gov.example.test/schemes/test")
+
+    def test_seed_default_schemes_is_idempotent(self) -> None:
+        seeded = seed_schemes_endpoint(self.session, self.admin)
+        self.assertEqual(len(seeded), len(DEFAULT_GOVERNMENT_SCHEMES))
+        second_run = seed_schemes_endpoint(self.session, self.admin)
+        self.assertEqual(second_run, [])
+        all_schemes = list_schemes(None, 0, 100, self.session)
+        self.assertEqual(len(all_schemes), len(DEFAULT_GOVERNMENT_SCHEMES))
 
 
 if __name__ == "__main__":

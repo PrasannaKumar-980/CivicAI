@@ -31,6 +31,49 @@ _PII_PATTERNS = (
     ),
 )
 _TOKEN_PATTERN = re.compile(r"[a-z0-9]{3,}", re.IGNORECASE)
+_TELUGU_CHAR_RE = re.compile(r"[\u0c00-\u0c7f]")
+_TELUGU_TERM_MAP: dict[str, tuple[str, ...]] = {
+    "వర్తిస్తాయి": ("eligibility",),
+    "అర్హత": ("eligibility",),
+    "ఫిర్యాదు": ("complaint",),
+    "ఫిర్యాదులు": ("complaint",),
+    "ట్రాక్": ("tracking",),
+    "దరఖాస్తు": ("application",),
+    "పత్రాలు": ("documents",),
+    "సేవలు": ("services",),
+    "ఆరోగ్యశ్రీ": ("aarogyasri",),
+    "రైతు": ("rythu",),
+    "భరోసా": ("bharosa",),
+    "పెన్షన్": ("pension",),
+    "అమ్మఒడి": ("amma", "vodi"),
+    "విద్యా": ("vidya",),
+    "దీవెన": ("deevena",),
+    "దీపం": ("deepam",),
+    "పథకాలు": ("schemes",),
+    "పథకం": ("schemes",),
+}
+_GREETING_OR_HELP_RE = re.compile(
+    r"^(?:"
+    r"(?:hello|hi+|hey+|hlo|hai|namaste|vanakkam|greetings|"
+    r"good\s+(?:morning|afternoon|evening)|హలో|నమస్కారం)"
+    r"(?:\s+(?:there|ai|sahayak|assistant|civicai|sir|madam|bot|friend))*"
+    r"|"
+    r"(?:help(?:\s+me)?|what\s+can\s+you\s+do|how\s+can\s+you\s+help(?:\s+me)?|"
+    r"how\s+does\s+this\s+work|who\s+are\s+you|what\s+is\s+ai\s+sahayak|"
+    r"menu|options|సహాయం)"
+    r")[\s!?.]*$",
+    re.IGNORECASE,
+)
+_SCHEME_OVERVIEW_RE = re.compile(
+    r"\b(?:all|available|list|show|what|which|welfare|government)\s+schemes?\b|"
+    r"\bschemes?\s+(?:available|list)\b|"
+    r"పథకాలు|పథకం",
+    re.IGNORECASE,
+)
+_OVERVIEW_GENERIC_TOKENS = {
+    "all", "available", "list", "show", "welfare", "government",
+    "schemes", "eligibility", "eligible", "apply", "applies",
+}
 _STOP_WORDS = {
     "about", "after", "also", "and", "are", "can", "could", "does", "for",
     "from", "have", "help", "how", "into", "its", "may", "might", "please",
@@ -167,11 +210,27 @@ def _contains_personal_data_in_source(source: dict[str, str | None]) -> bool:
 
 
 def _tokens(text: str) -> set[str]:
-    return {
+    tokens = {
         token.casefold()
         for token in _TOKEN_PATTERN.findall(text)
         if token.casefold() not in _STOP_WORDS
     }
+    for telugu_term, mapped_tokens in _TELUGU_TERM_MAP.items():
+        if telugu_term in text:
+            tokens.update(mapped_tokens)
+    return tokens
+
+
+def _valid_https_url(url: str | None) -> str | None:
+    if not url:
+        return None
+    try:
+        parsed_url = urlsplit(url)
+    except ValueError:
+        return None
+    if parsed_url.scheme == "https" and parsed_url.netloc:
+        return url
+    return None
 
 
 def _scheme_documents(
@@ -207,22 +266,11 @@ def _scheme_documents(
 
     documents: list[dict[str, str | None]] = []
     for _, scheme in ranked[:3]:
-        try:
-            parsed_url = urlsplit(scheme.source_url)
-        except ValueError:
-            parsed_url = None
-        source_url = (
-            scheme.source_url
-            if parsed_url is not None
-            and parsed_url.scheme == "https"
-            and parsed_url.netloc
-            else None
-        )
         documents.append(
             {
                 "id": f"scheme:{scheme.id}",
                 "title": scheme.name[:200],
-                "url": source_url,
+                "url": _valid_https_url(scheme.source_url),
                 "text": (
                     f"Category: {scheme.category[:100]}. "
                     f"Description: {scheme.description[:500]}. "
@@ -276,22 +324,11 @@ def _service_documents(
     documents: list[dict[str, str | None]] = []
     for _, service in ranked[:3]:
         department = service.department
-        try:
-            parsed_url = urlsplit(service.source_url)
-        except ValueError:
-            parsed_url = None
-        source_url = (
-            service.source_url
-            if parsed_url is not None
-            and parsed_url.scheme == "https"
-            and parsed_url.netloc
-            else None
-        )
         documents.append(
             {
                 "id": f"service:{service.id}",
                 "title": service.name[:200],
-                "url": source_url,
+                "url": _valid_https_url(service.source_url),
                 "text": (
                     f"Department: {department.department_name[:150]}. "
                     f"Department information: "
@@ -380,6 +417,94 @@ def _answer_prompt(
     )
 
 
+def _active_schemes_preview(db: Session, limit: int = 8) -> list[GovernmentScheme]:
+    return list(
+        db.scalars(
+            select(GovernmentScheme)
+            .where(GovernmentScheme.is_active.is_(True))
+            .order_by(GovernmentScheme.id)
+            .limit(limit)
+        )
+    )
+
+
+def _is_scheme_overview_question(question: str) -> bool:
+    if not _SCHEME_OVERVIEW_RE.search(question):
+        return False
+    specific_tokens = _tokens(question) - _OVERVIEW_GENERIC_TOKENS
+    return not specific_tokens
+
+
+def _greeting_help_response(db: Session, question: str) -> AssistantResponse:
+    schemes = _active_schemes_preview(db, limit=5)
+    is_telugu = bool(_TELUGU_CHAR_RE.search(question))
+    if schemes:
+        names = ", ".join(scheme.name for scheme in schemes)
+        if is_telugu:
+            answer = (
+                "నమస్కారం! నేను CivicAI AI సహాయక్‌ను. "
+                f"ప్రస్తుతం అందుబాటులో ఉన్న ప్రభుత్వ పథకాలు ({names} మొదలైనవి), "
+                "అవసరమైన పత్రాలు, దరఖాస్తు విధానం, ఫిర్యాదు నమోదు/ట్రాకింగ్ "
+                "గురించి నేను మార్గదర్శనం ఇవ్వగలను.\n\n"
+                'ఉదాహరణకు అడగండి: "What documents do I need for Aarogyasri?" లేదా "How do I track a complaint?"'
+            )
+        else:
+            answer = (
+                "Hello! I am AI Sahayak, CivicAI's service and welfare guide. "
+                "I can help with approved CivicAI information on active government "
+                f"schemes (such as {names}), required documents, application steps, "
+                "non-binding eligibility guidance, and complaint registration or tracking.\n\n"
+                'Try asking: "What documents do I need for Aarogyasri?" or "How do I track a complaint?"'
+            )
+    else:
+        answer = (
+            "Hello! I am AI Sahayak, CivicAI's service and welfare guide. "
+            "I can help with listed government schemes, application steps, "
+            "non-binding eligibility guidance, complaint registration or tracking, "
+            "and department workflows.\n\n"
+            'Try asking: "How do I report a complaint?" or "How do I track a complaint?"'
+        )
+    return AssistantResponse(
+        answer=answer[:2_000],
+        sources=[AssistantSource(title="CivicAI AI Sahayak guide", url=None)],
+        response_status="fallback",
+        disclaimer=ASSISTANT_DISCLAIMER,
+    )
+
+
+def _scheme_overview_response(db: Session, question: str) -> AssistantResponse | None:
+    schemes = _active_schemes_preview(db, limit=8)
+    if not schemes:
+        return None
+    lines = "\n".join(
+        f"- {scheme.name} ({scheme.category})" for scheme in schemes
+    )
+    if _TELUGU_CHAR_RE.search(question):
+        answer = (
+            "CivicAI లో అందుబాటులో ఉన్న ఆమోదించబడిన ప్రభుత్వ పథకాలలో కొన్ని:\n"
+            f"{lines}\n\n"
+            "అర్హత అంచనా కోసం 'Eligibility Check' విభాగాన్ని ఉపయోగించండి లేదా పథకం పేరుతో పత్రాలు మరియు దరఖాస్తు విధానం గురించి అడగండి."
+        )
+    else:
+        answer = (
+            "Approved active government schemes in CivicAI include:\n"
+            f"{lines}\n\n"
+            "Ask about any scheme by name for required documents and application steps, or use the Eligibility Check tab for a non-binding assessment."
+        )
+    return AssistantResponse(
+        answer=answer[:2_000],
+        sources=[
+            AssistantSource(
+                title=scheme.name[:200],
+                url=_valid_https_url(scheme.source_url),
+            )
+            for scheme in schemes
+        ],
+        response_status="fallback",
+        disclaimer=ASSISTANT_DISCLAIMER,
+    )
+
+
 def answer_citizen_question(db: Session, question: str) -> AssistantResponse:
     if _contains_personal_data(question):
         return AssistantResponse(
@@ -388,6 +513,14 @@ def answer_citizen_question(db: Session, question: str) -> AssistantResponse:
             response_status="fallback",
             disclaimer=ASSISTANT_DISCLAIMER,
         )
+
+    if _GREETING_OR_HELP_RE.match(question.strip()):
+        return _greeting_help_response(db, question)
+
+    if _is_scheme_overview_question(question):
+        overview = _scheme_overview_response(db, question)
+        if overview is not None:
+            return overview
 
     sources = retrieve_approved_knowledge(db, question)
     if not sources:

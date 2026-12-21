@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models import GovernmentScheme, SchemeUpdateHistory, User
 from app.routers.users import get_current_user, require_roles
+from app.services.scheme_seed import seed_default_schemes
 from app.schemas.scheme import (
     EligibilityCriterionResult,
     SchemeCreate,
@@ -51,6 +52,18 @@ def create_scheme(
     db.commit()
     db.refresh(scheme)
     return scheme
+
+
+@router.post(
+    "/seed-defaults",
+    response_model=list[SchemeResponse],
+    status_code=status.HTTP_201_CREATED,
+)
+def seed_schemes_endpoint(
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_roles("admin")),
+) -> list[GovernmentScheme]:
+    return seed_default_schemes(db, actor_user_id=admin.id)
 
 
 @router.get("/", response_model=list[SchemeResponse])

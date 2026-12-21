@@ -1054,6 +1054,74 @@ class BackendApiIntegrationTests(unittest.TestCase):
             )
         self.assertEqual(limited.status_code, 429)
 
+    def test_citizen_assistant_handles_greetings_help_and_scheme_overview(self) -> None:
+        headers = self._register("sahayak-citizen@example.com")
+        with self.session_factory() as db:
+            db.add(
+                GovernmentScheme(
+                    name="Dr. YSR Aarogyasri Health Care Trust",
+                    category="Health",
+                    description="Cashless medical treatment coverage.",
+                    eligibility_criteria="White Ration Card families.",
+                    required_documents=["Aarogyasri Health Card", "Aadhaar Card"],
+                    application_procedure="Visit Grama/Ward Sachivalayam.",
+                    source_url="https://www.ysraarogyasri.ap.gov.in",
+                    is_active=True,
+                )
+            )
+            db.commit()
+
+        with patch(
+            "app.services.citizen_assistant.gemini_service.generate_text"
+        ) as generate_text:
+            hello = self.client.post(
+                "/api/v1/ai/assistant",
+                headers=headers,
+                json={"question": "hello"},
+            )
+            help_reply = self.client.post(
+                "/api/v1/ai/assistant",
+                headers=headers,
+                json={"question": "what can you do?"},
+            )
+            telugu_hello = self.client.post(
+                "/api/v1/ai/assistant",
+                headers=headers,
+                json={"question": "నమస్కారం"},
+            )
+            overview = self.client.post(
+                "/api/v1/ai/assistant",
+                headers=headers,
+                json={"question": "What schemes are available?"},
+            )
+            telugu_schemes = self.client.post(
+                "/api/v1/ai/assistant",
+                headers=headers,
+                json={"question": "నాకు ఏ పథకాలు వర్తిస్తాయి?"},
+            )
+            pii_hello = self.client.post(
+                "/api/v1/ai/assistant",
+                headers=headers,
+                json={"question": "hello call me at 555-123-4567"},
+            )
+
+        generate_text.assert_not_called()
+        for resp in (hello, help_reply, telugu_hello, overview, telugu_schemes, pii_hello):
+            self.assertEqual(resp.status_code, 200, resp.text)
+
+        self.assertIn("AI Sahayak", hello.json()["answer"])
+        self.assertEqual(hello.json()["sources"][0]["title"], "CivicAI AI Sahayak guide")
+        self.assertIn("AI Sahayak", help_reply.json()["answer"])
+        self.assertIn("నమస్కారం", telugu_hello.json()["answer"])
+        self.assertIn("Dr. YSR Aarogyasri Health Care Trust", overview.json()["answer"])
+        self.assertEqual(
+            overview.json()["sources"][0]["url"],
+            "https://www.ysraarogyasri.ap.gov.in/",
+        )
+        self.assertIn("Dr. YSR Aarogyasri Health Care Trust", telugu_schemes.json()["answer"])
+        self.assertEqual(pii_hello.json()["sources"], [])
+        self.assertNotIn("555-123-4567", pii_hello.text)
+
     def test_admin_analytics_are_aggregated_authorized_and_filterable(self) -> None:
         citizen_headers = self._register("analytics-citizen@example.com")
         _officer, officer_headers = self._role_headers(

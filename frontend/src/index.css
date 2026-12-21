@@ -1,13 +1,18 @@
 :root {
-  font-family: Inter, "Segoe UI", sans-serif;
-  color: #1b2b28;
-  background: #f4f7f5;
+  font-family: "Noto Sans", "Noto Sans Telugu", Inter, "Segoe UI", sans-serif;
+  color: #132a27;
+  background: #f2f7f6;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
 
+html.font-sm { font-size: 14px; }
+html.font-md { font-size: 16px; }
+html.font-lg { font-size: 18px; }
+
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; min-height: 100vh; }
+body { margin: 0; min-width: 320px; min-height: 100vh; background: #f2f7f6; }
 button, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
+a { color: inherit; }
